@@ -1,0 +1,67 @@
+{
+  "note": "Sanitized public proof metadata for live BCH Mainnet pure-BCH-Script SLH-DSA-SHA2-128s spends (private keys and seeds omitted).",
+  "v1_bch_mainnet_proof": {
+    "confirmed_block_height": 980254,
+    "scheme": "SLH-DSA-SHA2-128s (FIPS 205)",
+    "sighash_type": "0x41 (SIGHASH_ALL | SIGHASH_FORKID)",
+    "pubkey32_hex": "607fee33b3ba6e8bf1076078431ddeb1c6b14b98e72d8e22670ce516cdfe4640",
+    "p2sh32_address": "bitcoincash:p0df6q3q2jvd4ye97fz234enm3004zrjvldvjffdjjtwgk37pmusufhw4dt5l",
+    "redeem_script_len": 1243,
+    "redeem_hash32_hex": "da9d02205498da9325f244a8d733dc5efa887267dac9252d9496e45a3e0ef90e",
+    "script_pubkey_hex": "aa20da9d02205498da9325f244a8d733dc5efa887267dac9252d9496e45a3e0ef90e87",
+    "funding_txid": "f91e6259ef1855ec6e66a9a17edae9931a759b4fe4d9e0db9095459a44603064",
+    "spend_txid": "a6991db9220eeb1c5aabd037c607d2e7973efe67a995298bd1d0b3783f023ce5",
+    "spend_size_bytes": 9273,
+    "script_sig_bytes": 9105,
+    "fee_sats": 10500,
+    "sighash_hex": "acaa9232e3a72374ccd54cc558aca289e0b0c7cec265782b0e7f0b8ce9b4cc9c",
+    "op_return_text": "SLH-DSA-SHA2-128s (FIPS 205 SPHINCS+) pure BCH Script - zero secp256k1",
+    "vm_metrics": {
+      "ops": 46381,
+      "hash_iters": 4168,
+      "std_hash_limit": 4573,
+      "cons_hash_limit": 32011,
+      "std_cost": 6751624,
+      "cons_cost": 6218120,
+      "op_cost_limit": 7316800,
+      "max_stack": 42,
+      "sigchecks": 0
+    }
+  },
+  "v2_cashtokens_mainnet_proof": {
+    "scheme": "SLH-DSA-SHA2-128s (FIPS 205)",
+    "sighash_type": "0x61 (SIGHASH_ALL | SIGHASH_UTXOS | SIGHASH_FORKID)",
+    "pubkey32_hex": "e76a8e57b1238d95213301c78c089c0e53558c9f0cbb937df0ccfdda6739ef4a",
+    "p2sh32_address": "bitcoincash:pdv2knkkr23unt3gp0eefr55rtwceeuyd0x0le0yuk987v0j94kwucym4h3lm",
+    "p2sh32_token_address": "bitcoincash:rdv2knkkr23unt3gp0eefr55rtwceeuyd0x0le0yuk987v0j94kwu2h85wsxs",
+    "redeem_script_len": 1412,
+    "redeem_hash32_hex": "58ab4ed61aa3c9ae280bf3948e941add8ce7846bccffe5e4e58a7f31f22d6cee",
+    "script_pubkey_hex": "aa2058ab4ed61aa3c9ae280bf3948e941add8ce7846bccffe5e4e58a7f31f22d6cee87",
+    "cashtoken": {
+      "category": "a6991db9220eeb1c5aabd037c607d2e7973efe67a995298bd1d0b3783f023ce5",
+      "ft_amount": "2100000000000000",
+      "nft_capability": "mutable",
+      "nft_commitment_in": "SPHINCS+ v1",
+      "nft_commitment_out": "PQ-SPENT-SLH-DSA-128s",
+      "nft_commitment_out_hex": "50512d5350454e542d534c482d4453412d31323873"
+    },
+    "genesis_funding_txid": "b55a54690eb22a0d7190ea1fb56209175a56db37b6d9e266729b4093e59fa39b",
+    "spend_txid": "6302dd40acf9af4ead81d75f8042e878c9670d0bc65c6b5930f5e78e3321cf86",
+    "spend_size_bytes": 9497,
+    "script_sig_bytes": 9274,
+    "fee_sats": 11500,
+    "sighash_hex": "dbbc7209c2e3c28a39ae703fa29d4012c08b9b64b5c59334b48e8984fd825474",
+    "op_return_text": "SLH-DSA-SHA2-128s + CashTokens SIGHASH_UTXOS pure BCH Script",
+    "vm_metrics": {
+      "ops": 46778,
+      "hash_iters": 4179,
+      "std_hash_limit": 4657,
+      "cons_hash_limit": 32602,
+      "std_cost": 6798374,
+      "cons_cost": 6263462,
+      "op_cost_limit": 7452000,
+      "max_stack": 44,
+      "sigchecks": 0
+    }
+  }
+}

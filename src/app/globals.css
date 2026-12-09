@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+:root {
+  /* PQVault - Calm Sanctuary / Swiss Institutional Vault Palette (Daylight-First) */
+  --bg-canvas: #f6f4ef;
+  --bg-surface: #ffffff;
+  --bg-ivory: #fdfcf9;
+  --bg-vellum: #f7f5f0;
+  --bg-stone: #efece4;
+
+  --surface-card: rgba(255, 255, 255, 0.96);
+  --surface-panel: #f7f5f0;
+  --border-hairline: #e3ddd2;
+  --border-strong: #d6cfc2;
+
+  --ink-primary: #17202a;
+  --ink-body: #334150;
+  --ink-muted: #52606d;
+
+  /* Brand & Semantic Accents */
+  --vault-alpine: #1d4e6b;
+  --vault-alpine-hover: #163c54;
+  --vault-alpine-wash: #ebf2f6;
+  --vault-alpine-border: #c5d9e6;
+
+  --vault-bronze: #8a5a2b;
+  --vault-bronze-wash: #fbf3e7;
+  --vault-bronze-border: #e7d3b3;
+
+  --vault-indigo: #434c6b;
+  --vault-indigo-wash: #eef0f6;
+  --vault-indigo-border: #cdd3e4;
+
+  --status-safe: #1b6b4f;
+  --status-safe-wash: #e7f4ee;
+  --status-safe-border: #bce0cf;
+
+  --status-warn: #8f4f0a;
+  --status-warn-wash: #fef5e4;
+  --status-warn-border: #f3d6a4;
+
+  --status-danger: #9b2226;
+  --status-danger-wash: #fdecec;
+  --status-danger-border: #f2b8b5;
+
+  /* Backwards-compatible aliases */
+  --bg: var(--bg-canvas);
+  --card: var(--bg-surface);
+  --card2: var(--bg-vellum);
+  --border: var(--border-hairline);
+  --fg: var(--ink-primary);
+  --muted: var(--ink-muted);
+  --accent: var(--vault-alpine);
+  --pq: var(--vault-indigo);
+  --warn: var(--status-warn);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-pq-gradient {
+  background: linear-gradient(90deg, #163c54 0%, #1d4e6b 55%, #1b6b4f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.glass-card {
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    0 1px 3px rgba(23, 32, 42, 0.06),
+    0 8px 24px -12px rgba(23, 32, 42, 0.08);
+}
+
+.glass-panel {
+  background: var(--surface-panel);
+  border: 1px solid var(--border-hairline);
+}
+
+.vault-pill {
+  background: var(--bg-vellum);
+  border: 1px solid var(--border-hairline);
+}
+
+/* Visually mask sensitive passphrases without using type="password", so browser password
+ * managers never offer to generate/save web login passwords for PQ seed phrases. */
+.secret-masked {
+  -webkit-text-security: disc;
+  user-select: none;
+}
+
+@supports not (-webkit-text-security: disc) {
+  .secret-masked {
+    color: transparent;
+    text-shadow: 0 0 8px rgba(23, 32, 42, 0.65);
+  }
+}
+
+@keyframes sphinx-orbital-drift {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.sphinx-orbital-group {
+  transform-origin: 32px 32px;
+  animation: sphinx-orbital-drift 42s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sphinx-orbital-group {
+    animation: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f6f4ef;
+}
+::-webkit-scrollbar-thumb {
+  background: #d2cabd;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b5aa99;
+}

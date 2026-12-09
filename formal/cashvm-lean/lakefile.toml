@@ -1,0 +1,6 @@
+name = "cashvm-lean"
+version = "0.1.0"
+defaultTargets = ["CashVM"]
+
+[[lean_lib]]
+name = "CashVM"

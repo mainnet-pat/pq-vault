@@ -1,0 +1,14 @@
+node_modules
+.next
+.vercel
+out
+.env.local
+.env.*.local
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+__pycache__/
+*.pyc
+formal/.venv/
+formal/bchn-diff/build/
+formal/cashvm-lean/.lake/
