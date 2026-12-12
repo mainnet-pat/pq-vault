@@ -116,3 +116,24 @@ export function encodeUniversalHybridCompoundSig(
   out[out.length - 1] = sighashType;
   return out;
 }
+
+/**
+ * Encode a v4 zero-OP_CHECKSIG hybrid CheckDataSig compound signature (no trailing ht byte):
+ *   0x40 || secpCdsSig (64B) || pqSig (>= 1B)  (7,921 B for SLH-DSA-128s)
+ */
+export function encodeV4HybridCdsCompoundSig(
+  schnorrSig64: Uint8Array,
+  pqSig: Uint8Array
+): Uint8Array {
+  if (schnorrSig64.length !== SCHNORR_SIG_SIZE) {
+    throw new Error(`Expected ${SCHNORR_SIG_SIZE}-byte BCH Schnorr signature, got ${schnorrSig64.length}`);
+  }
+  if (pqSig.length === 0) {
+    throw new Error("PQ signature component inside v4 hybrid CDS signature must be non-empty");
+  }
+  const out = new Uint8Array(1 + SCHNORR_SIG_SIZE + pqSig.length);
+  out[0] = SCHNORR_SIG_SIZE; // 0x40
+  out.set(schnorrSig64, 1);
+  out.set(pqSig, 1 + SCHNORR_SIG_SIZE);
+  return out;
+}

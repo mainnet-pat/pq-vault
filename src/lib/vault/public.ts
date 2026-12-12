@@ -26,6 +26,9 @@ import {
   type LmsLegPositionInfo,
   P2SH20_SECURITY_WARNING,
   type PqLegKind,
+  V4_FOLLOWER_SCRIPTSIG_BYTES,
+  V4_ROUTER_A_BYTES,
+  V4_SHELL_BYTES,
   VAULT_PROFILE_META,
   type VaultLegKind,
   type VaultLegPublic,
@@ -56,6 +59,9 @@ export {
   LATTICE_SAFETY_SHORT,
   LATTICE_SAFETY_WARNING,
   P2SH20_SECURITY_WARNING,
+  V4_FOLLOWER_SCRIPTSIG_BYTES,
+  V4_ROUTER_A_BYTES,
+  V4_SHELL_BYTES,
   VAULT_PROFILE_META,
   estimateHybridEscape,
   isUniversalHybridEscapeProfile,
@@ -415,7 +421,12 @@ export function createWatchOnlyVault(params: {
         raw.subarray(HYBRID_PUBKEY_SIZE, HYBRID_ESCAPE_WATCH_ONLY_BYTES)
       );
       spec = {
-        profile: params.version === "hybrid-escape" ? "hybrid-escape" : "hybrid",
+        profile:
+          params.version === "hybrid-escape"
+            ? "hybrid-escape"
+            : params.version === "hybrid-v4"
+              ? "hybrid-v4"
+              : "hybrid",
         legs: [
           { kind: "secp256k1", pubkeyHex: bytesToHex(secp256k1Pubkey33) },
           { kind: "slhdsa-128s", pubkeyHex: bytesToHex(slhdsaPubkey32) },

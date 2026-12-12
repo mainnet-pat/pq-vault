@@ -163,6 +163,7 @@ export function zeroizeLegSecrets(legs: WorkerLegSecret[]): void {
 export function profileToDefaultLegKinds(profile: VaultProfileId): VaultLegKind[] {
   switch (profile) {
     case "hybrid":
+    case "hybrid-v4":
     case "hybrid-escape":
       return ["secp256k1", "slhdsa-128s", "slhdsa-128s"];
     case "v2-cashtokens":

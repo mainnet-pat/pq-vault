@@ -445,10 +445,11 @@ export function DepositTab({
       estimateVaultWithdrawalFeeSat({
         expectedScriptSigBytes: vault.expectedScriptSigBytes,
         fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
+        followerScriptSigBytes: vault.version === "hybrid-v4" ? 61 : undefined,
         inputCount: 1,
         tokenOutputCount: 0,
       }),
-    [vault.expectedScriptSigBytes, vault.fallbackScriptSigBytes]
+    [vault.expectedScriptSigBytes, vault.fallbackScriptSigBytes, vault.version]
   );
 
   const currentVaultSweepFeeSat = useMemo(
@@ -457,6 +458,7 @@ export function DepositTab({
         ? estimateVaultWithdrawalFeeSat({
             expectedScriptSigBytes: vault.expectedScriptSigBytes,
             fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
+            followerScriptSigBytes: vault.version === "hybrid-v4" ? 61 : undefined,
             inputCount: effectiveVaultUtxoCount,
             tokenOutputCount: existingTokenUtxoCount,
           })
@@ -466,6 +468,7 @@ export function DepositTab({
       existingTokenUtxoCount,
       vault.expectedScriptSigBytes,
       vault.fallbackScriptSigBytes,
+      vault.version,
     ]
   );
   const vaultNeedsFeeTopUp =
@@ -476,6 +479,7 @@ export function DepositTab({
     const neededWithTopUpInput = estimateVaultWithdrawalFeeSat({
       expectedScriptSigBytes: vault.expectedScriptSigBytes,
       fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
+      followerScriptSigBytes: vault.version === "hybrid-v4" ? 61 : undefined,
       inputCount: effectiveVaultUtxoCount + 1,
       tokenOutputCount: existingTokenUtxoCount,
     });
@@ -487,6 +491,7 @@ export function DepositTab({
     vaultNeedsFeeTopUp,
     vault.expectedScriptSigBytes,
     vault.fallbackScriptSigBytes,
+    vault.version,
     effectiveVaultUtxoCount,
     existingTokenUtxoCount,
     vaultSurplusBchSat,
@@ -507,6 +512,7 @@ export function DepositTab({
     const sweepNeeded = estimateVaultWithdrawalFeeSat({
       expectedScriptSigBytes: vault.expectedScriptSigBytes,
       fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
+      followerScriptSigBytes: vault.version === "hybrid-v4" ? 61 : undefined,
       inputCount: totalInputs,
       tokenOutputCount: totalTokenOuts,
     });
@@ -515,6 +521,7 @@ export function DepositTab({
       estimateVaultWithdrawalFeeSat({
         expectedScriptSigBytes: vault.expectedScriptSigBytes,
         fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
+        followerScriptSigBytes: vault.version === "hybrid-v4" ? 61 : undefined,
         inputCount: 1,
         tokenOutputCount: 1,
       });
@@ -527,6 +534,7 @@ export function DepositTab({
     existingTokenUtxoCount,
     vault.expectedScriptSigBytes,
     vault.fallbackScriptSigBytes,
+    vault.version,
     vaultSurplusBchSat,
   ]);
   const recommendedTokenFeeBchStr = formatSatsToInputBch(recommendedTokenFeeSat);
@@ -542,6 +550,7 @@ export function DepositTab({
     const needed = estimateVaultWithdrawalFeeSat({
       expectedScriptSigBytes: vault.expectedScriptSigBytes,
       fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
+      followerScriptSigBytes: vault.version === "hybrid-v4" ? 61 : undefined,
       inputCount: totalInputs,
       tokenOutputCount: totalTokenOuts,
     });
@@ -554,6 +563,7 @@ export function DepositTab({
     effectiveVaultUtxoCount,
     vault.expectedScriptSigBytes,
     vault.fallbackScriptSigBytes,
+    vault.version,
     vaultSurplusBchSat,
     plainVaultDust,
   ]);
@@ -603,16 +613,19 @@ export function DepositTab({
     vaultFeeTopUpBchStr,
   ]);
 
-  const maxSingleTxSweepUtxos = Math.max(
-    1,
-    Math.floor(
-      95_000 /
-        Math.max(
+  const maxSingleTxSweepUtxos =
+    vault.version === "hybrid-v4"
+      ? 880
+      : Math.max(
           1,
-          Math.max(vault.expectedScriptSigBytes, vault.fallbackScriptSigBytes ?? 0) + 55
+          Math.floor(
+            95_000 /
+              Math.max(
+                1,
+                Math.max(vault.expectedScriptSigBytes, vault.fallbackScriptSigBytes ?? 0) + 55
+              )
+          )
         )
-    )
-  );
   const recommendedSingleTxCap = Math.min(10, maxSingleTxSweepUtxos);
   const exceedsRemainingLmsLeaves =
     isNonShrincsStatefulLms && projectedVaultUtxoCount > remainingLmsLeaves;
@@ -765,7 +778,7 @@ export function DepositTab({
 
   return (
     <div className="glass-card rounded-2xl p-6">
-      {network === "mainnet" && vault.version !== "hybrid" && (
+      {network === "mainnet" && vault.version !== "hybrid" && vault.version !== "hybrid-v4" && (
         <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-[#F3D6A4] bg-[#FEF5E4] px-4 py-3 text-xs leading-relaxed text-[#6D3B06]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B86E14]" />
           <span>
@@ -1604,7 +1617,7 @@ export function DepositTab({
                         ? ` (above ${maxSingleTxSweepUtxos} UTXOs, Withdraw will split into a pre-signed multi-TX rapid-burst sweep)`
                         : ""}
                       .{" "}
-                      {vault.version === "hybrid"
+                      {vault.version === "hybrid" || vault.version === "hybrid-v4"
                         ? "Reusing this address is safe: normal spends never reveal the hidden Q-Day escape key (pq_pk_2)."
                         : "Tip: use + Add Vault for separate vault addresses if you want strict per-asset P2SH hash-hiding."}
                     </p>

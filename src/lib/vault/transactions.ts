@@ -39,19 +39,23 @@ import {
   concatBytes,
   hexToBytes,
   randomBytes,
+  reverseBytes,
   utf8ToBytes,
 } from "../crypto/bytes";
 import {
   SLHDSA_N,
   type SlhDsaProgressCallback,
   slhdsaSign,
+  slhdsaSignMessage,
   slhdsaVerify,
+  slhdsaVerifyMessage,
 } from "../crypto/slhdsa128s";
 import {
   bchSchnorrSign,
   bchSchnorrVerify,
   encodeHybridSchnorrCompoundSig,
   encodeUniversalHybridCompoundSig,
+  encodeV4HybridCdsCompoundSig,
 } from "../crypto/schnorr";
 import { LMS_PARAMS, lmsSign, lmsVerify } from "../crypto/lms";
 import { fndsa512Sign, fndsa512Verify } from "../crypto/fndsa512";
@@ -63,19 +67,34 @@ import {
   HYBRID_ESCAPE_SCRIPTSIG_BYTES,
   type PqLegKind,
   UNIVERSAL_PQ_SCHEME_META,
+  V4_A_ESCAPE_AGG_FILLER_BYTES,
+  V4_A_ESCAPE_SCRIPTSIG_BYTES,
+  V4_A_ESCAPE_SINGLE_FILLER_BYTES,
+  V4_A_HYBRID_AGG_SCRIPTSIG_BYTES,
+  V4_A_HYBRID_FILLER_BYTES,
+  V4_A_HYBRID_SINGLE_SCRIPTSIG_BYTES,
+  V4_FOLLOWER_SCRIPTSIG_BYTES,
   type VaultProfileId,
   type VaultSpec,
   buildP2sh32ScriptSig,
   buildUniversalCompoundPubkey,
+  buildV4RouterAForSpec,
+  buildV4SpendScriptCsCds,
+  buildV4SpendScriptTxBuilder,
   compileUniversalVault,
+  computeHybAggV1Digest,
   computeHybMigV2Digest,
   encodePqLegWirePubkey,
+  encodeSignedNum2Bin,
   extractHybridEscapePkHashFromRedeem,
   getCanonicalHybridEscapeBuilderBytes,
   getCanonicalHybridVerifierBodyBytes,
   getCanonicalPqCdsBodyBytes,
+  getCanonicalV4CsCdsTailBytes,
+  getCanonicalV4VerifierBodyBytes,
   isUniversalHybridEscapeProfile,
 } from "./composite-script";
+import { encodeScriptNum } from "./opcodes";
 import { buildFndsa512WitnessPushes, encodeFndsa512CdsSig } from "./fndsa-script";
 import type { WorkerLegSecret } from "./derivation";
 import {
@@ -315,6 +334,54 @@ function estimateSingleInputScriptSigBytes(u: VaultSpendUtxo): number {
   return 3 + 7856 + 3 + redeemLen;
 }
 
+function estimateFollowerScriptSigBytes(leaderIdx: number): number {
+  if (leaderIdx <= 16) return V4_FOLLOWER_SCRIPTSIG_BYTES; // 59 B
+  if (leaderIdx <= 127) return V4_FOLLOWER_SCRIPTSIG_BYTES + 1; // 60 B
+  return V4_FOLLOWER_SCRIPTSIG_BYTES + 2; // 61 B
+}
+
+function computeV4LeaderGroups(utxos: VaultSpendUtxo[]): {
+  leaderByInput: Map<number, number>;
+  followerCountByLeader: Map<number, number>;
+} {
+  const firstByLock = new Map<string, number>();
+  const leaderByInput = new Map<number, number>();
+  const followerCountByLeader = new Map<number, number>();
+  for (let i = 0; i < utxos.length; i++) {
+    const u = utxos[i];
+    if (u.version !== "hybrid-v4") continue;
+    const key = u.lockingScriptHex.trim().toLowerCase();
+    const existing = firstByLock.get(key);
+    if (existing === undefined) {
+      firstByLock.set(key, i);
+      leaderByInput.set(i, i);
+      followerCountByLeader.set(i, 0);
+    } else {
+      leaderByInput.set(i, existing);
+      followerCountByLeader.set(existing, (followerCountByLeader.get(existing) ?? 0) + 1);
+    }
+  }
+  return { leaderByInput, followerCountByLeader };
+}
+
+function estimateInputScriptSigBytesInSet(utxos: VaultSpendUtxo[], index: number): number {
+  const u = utxos[index];
+  if (u.version === "hybrid-v4") {
+    const { leaderByInput, followerCountByLeader } = computeV4LeaderGroups(utxos);
+    const leaderIdx = leaderByInput.get(index)!;
+    if (leaderIdx !== index) {
+      return estimateFollowerScriptSigBytes(leaderIdx);
+    }
+    if (u.hybridBranch === "migration-escape") {
+      return V4_A_ESCAPE_SCRIPTSIG_BYTES;
+    }
+    return (followerCountByLeader.get(leaderIdx) ?? 0) > 0
+      ? V4_A_HYBRID_AGG_SCRIPTSIG_BYTES
+      : V4_A_HYBRID_SINGLE_SCRIPTSIG_BYTES;
+  }
+  return estimateSingleInputScriptSigBytes(u);
+}
+
 export function estimateVaultSpendSize(
   utxos: VaultSpendUtxo[],
   outputCount: number,
@@ -323,8 +390,8 @@ export function estimateVaultSpendSize(
   externalP2pkhInputs = 0
 ): number {
   let size = 10;
-  for (const u of utxos) {
-    const ssigLen = estimateSingleInputScriptSigBytes(u);
+  for (let i = 0; i < utxos.length; i++) {
+    const ssigLen = estimateInputScriptSigBytesInSet(utxos, i);
     size += 32 + 4 + (ssigLen >= 253 ? 3 : 1) + ssigLen + 4;
   }
   size += externalP2pkhInputs * 189;
@@ -1099,11 +1166,11 @@ export function buildAndSignVaultSpend(
 
   const dummySponsorScriptSig = new Uint8Array(148);
   const dummyInputs: Input[] = [
-    ...req.utxos.map((u) => ({
+    ...req.utxos.map((u, idx) => ({
       outpointIndex: u.vout,
       outpointTransactionHash: hexToBytes(u.txid),
       sequenceNumber: DEFAULT_SEQUENCE,
-      unlockingBytecode: new Uint8Array(estimateSingleInputScriptSigBytes(u)),
+      unlockingBytecode: new Uint8Array(estimateInputScriptSigBytesInSet(req.utxos, idx)),
     })),
     ...sponsorUtxos.map((u) => ({
       outpointIndex: u.tx_pos,
@@ -1247,6 +1314,21 @@ export function buildAndSignVaultSpend(
   const allUsedLmsLeaves: UsedLmsLeafRecord[] = [];
   const inputDetails: SignedVaultInputDetail[] = [];
 
+  const { leaderByInput: v4LeaderByInput, followerCountByLeader: v4FollowerCountByLeader } =
+    computeV4LeaderGroups(req.utxos);
+
+  for (let i = 0; i < req.utxos.length; i++) {
+    const u = req.utxos[i];
+    if (u.version !== "hybrid-v4") continue;
+    const leaderIdx = v4LeaderByInput.get(i)!;
+    if (leaderIdx !== i) {
+      tx.inputs[i].unlockingBytecode = buildP2sh32ScriptSig(
+        [encodeScriptNum(leaderIdx)],
+        hexToBytes(u.redeemScriptHex)
+      );
+    }
+  }
+
   for (let i = 0; i < req.utxos.length; i++) {
     const u = req.utxos[i];
     const redeemScript = hexToBytes(u.redeemScriptHex);
@@ -1343,6 +1425,42 @@ export function buildAndSignVaultSpend(
       );
     };
 
+    const signSlhRawMsgWithRetry = (
+      slhSec: Extract<WorkerLegSecret, { kind: "slhdsa-128s" }>,
+      rawMsg: Uint8Array,
+      buildUnlock: (slhSig: Uint8Array) => Uint8Array
+    ) => {
+      for (let attempt = 1; attempt <= MAX_ADDRND_ATTEMPTS; attempt++) {
+        attempts = attempt;
+        const addrnd = randomBytes(SLHDSA_N);
+        onProgress?.(
+          `Signing input ${i + 1}/${req.utxos.length} with SLH-DSA-128s${attempt > 1 ? ` (VM retry #${attempt})` : ""}`,
+          baseFrac + spanFrac * 0.1
+        );
+        const sig = slhdsaSignMessage(slhSec.secretKey64, rawMsg, new Uint8Array(0), addrnd, (stage, frac) => {
+          onProgress?.(
+            `Input ${i + 1}/${req.utxos.length}: ${stage}${attempt > 1 ? ` [retry #${attempt}]` : ""}`,
+            baseFrac + spanFrac * (0.1 + frac * 0.75)
+          );
+        });
+        const m = verifyAndAccept(buildUnlock(sig));
+        if (m.standardValid) {
+          addrndHex = bytesToHex(addrnd);
+          selfVerified = selfVerified && slhdsaVerifyMessage(slhSec.pubkey32, sig, rawMsg);
+          vmMetrics = m;
+          return;
+        }
+        if (!m.consensusValid) {
+          throw new Error(
+            `libauth BCH_2026_05 consensus verification failed on input #${i}: ${m.consensusError}`
+          );
+        }
+      }
+      throw new Error(
+        `Could not find a standard-limit SLH-DSA signature after ${MAX_ADDRND_ATTEMPTS} attempts`
+      );
+    };
+
     const signFndsaLeg = (
       fndsaSec: Extract<WorkerLegSecret, { kind: "fndsa-512" }>,
       msgHash: Uint8Array = sighash
@@ -1399,6 +1517,142 @@ export function buildAndSignVaultSpend(
         throw new Error("v2-cashtokens requires slhdsa-128s secret");
       }
       signSlhWithRetry(slhSec, sighash, (sig) => buildVaultScriptSig(sig, redeemScript));
+    } else if (u.version === "hybrid-v4") {
+      const leaderIdx = v4LeaderByInput.get(i)!;
+      const leaderUtxo = req.utxos[leaderIdx];
+      const branch = leaderUtxo.hybridBranch ?? "hybrid";
+      hybridBranchUsed = branch;
+
+      if (leaderIdx !== i) {
+        // 59B..61B aggregated follower: leader (leaderIdx < i) is already signed with 0x4f in slot 0
+        inputSighashHex = "";
+        inputSighashType = 0;
+        vmMetrics = verifyAndAccept(tx.inputs[i].unlockingBytecode);
+      } else {
+        const aggregating = (v4FollowerCountByLeader.get(i) ?? 0) > 0;
+        const secp0 = legs[0];
+        const slh1 = legs[1];
+        const slh2 = legs[2];
+        if (
+          !secp0 ||
+          "external" in secp0 ||
+          secp0.kind !== "secp256k1" ||
+          !slh1 ||
+          "external" in slh1 ||
+          slh1.kind !== "slhdsa-128s" ||
+          !slh2 ||
+          "external" in slh2 ||
+          slh2.kind !== "slhdsa-128s"
+        ) {
+          throw new Error("hybrid-v4 requires [secp0, slh1, slh2] secrets");
+        }
+
+        const effectiveSpec: VaultSpec = u.spec ?? {
+          profile: "hybrid-v4",
+          legs: [
+            { kind: "secp256k1", pubkeyHex: bytesToHex(secp0.pubkey33) },
+            { kind: "slhdsa-128s", pubkeyHex: bytesToHex(slh1.pubkey32) },
+          ],
+          escapePqKind: "slhdsa-128s",
+          escapePkHashHex: bytesToHex(hash256(slh2.pubkey32)),
+        };
+        const routerA = buildV4RouterAForSpec(effectiveSpec);
+        if (bytesToHex(libauthSha256.hash(routerA)) !== bytesToHex(redeemScript.subarray(6, 38))) {
+          throw new Error("Reconstructed router_a SHA256 does not match prevout_a outer shell");
+        }
+
+        const outpointPin37 = concatBytes(
+          reverseBytes(tx.inputs[i].outpointTransactionHash),
+          encodeSignedNum2Bin(BigInt(tx.inputs[i].outpointIndex >>> 0), 5)
+        );
+
+        if (branch === "migration-escape") {
+          const txFlags: 0x00 | 0x01 = aggregating ? 0x01 : 0x00;
+          const hybAggDigest32 = computeHybAggV1Digest(tx, sourceOutputs, i, txFlags);
+          inputSighashHex = bytesToHex(hybAggDigest32);
+          inputSighashType = 0;
+
+          const escFillerLen = aggregating
+            ? V4_A_ESCAPE_AGG_FILLER_BYTES
+            : V4_A_ESCAPE_SINGLE_FILLER_BYTES;
+          const spendScript = buildV4SpendScriptTxBuilder({
+            hybAggDigest32,
+            fillerBytes: escFillerLen,
+            aggregating,
+          }).toBytes();
+          const signedMsg = concatBytes(spendScript, outpointPin37);
+          const escCdsBody = getCanonicalPqCdsBodyBytes("slhdsa-128s");
+          const filler = new Uint8Array(escFillerLen);
+
+          signSlhRawMsgWithRetry(slh2, signedMsg, (slh2Sig) =>
+            buildP2sh32ScriptSig(
+              [
+                ...(aggregating ? [encodeScriptNum(-1)] : []),
+                filler,
+                spendScript,
+                slh2Sig,
+                slh2.pubkey32,
+                escCdsBody,
+                new Uint8Array(0),
+                routerA,
+              ],
+              redeemScript
+            )
+          );
+        } else {
+          // Mode 1: Constant 12B cs_cds_tail O(1) SIGHASH_UTXOS (0x61)
+          const csCdsTail = getCanonicalV4CsCdsTailBytes();
+          const v4Preimage = generateSigningSerializationBch(
+            { inputIndex: i, sourceOutputs, transaction: tx },
+            { coveredBytecode: csCdsTail, signingSerializationType: Uint8Array.of(sighashType) }
+          );
+          const v4Mid32 = libauthSha256.hash(v4Preimage);
+          const v4TxSighash = libauthSha256.hash(v4Mid32);
+          inputSighashHex = bytesToHex(v4TxSighash);
+          inputSighashType = sighashType;
+
+          const secpTxSig64 = bchSchnorrSign(secp0.privKey32, v4TxSighash);
+          selfVerified = selfVerified && bchSchnorrVerify(secp0.pubkey33, secpTxSig64, v4TxSighash);
+
+          const fillerLen = u.inputFillerBytes ?? V4_A_HYBRID_FILLER_BYTES;
+          const spendScript = buildV4SpendScriptCsCds({
+            mid32: v4Mid32,
+            sighashType,
+            secpPk33: secp0.pubkey33,
+            fillerBytes: fillerLen,
+            aggregating,
+          }).toBytes();
+          const signedMsg = concatBytes(spendScript, outpointPin37);
+          const secpCdsDigest = libauthSha256.hash(signedMsg);
+          const secpCdsSig64 = bchSchnorrSign(secp0.privKey32, secpCdsDigest);
+          selfVerified = selfVerified && bchSchnorrVerify(secp0.pubkey33, secpCdsSig64, secpCdsDigest);
+
+          const compoundPk66 = buildUniversalCompoundPubkey(
+            secp0.pubkey33,
+            "slhdsa-128s",
+            slh1.pubkey32
+          );
+          const v4VerifierBody = getCanonicalV4VerifierBodyBytes();
+          const filler = new Uint8Array(fillerLen);
+
+          signSlhRawMsgWithRetry(slh1, signedMsg, (slh1Sig) =>
+            buildP2sh32ScriptSig(
+              [
+                ...(aggregating ? [encodeScriptNum(-1)] : []),
+                secpTxSig64,
+                filler,
+                spendScript,
+                encodeV4HybridCdsCompoundSig(secpCdsSig64, slh1Sig),
+                compoundPk66,
+                v4VerifierBody,
+                Uint8Array.of(1),
+                routerA,
+              ],
+              redeemScript
+            )
+          );
+        }
+      }
     } else if (isUniversalHybridEscapeProfile(u.version)) {
       const branch = hybridBranch ?? "hybrid";
       hybridBranchUsed = branch;
@@ -1855,8 +2109,9 @@ function estimateBatchWireAndDust(params: {
   } = params;
   const sweptTokens = buildSweepRecipientTokenOutputs(batchUtxos);
   let bytes = 10 + extraRelayInputBytes;
-  for (const u of batchUtxos) {
-    bytes += estimateVaultInputWireBytes(u);
+  for (let i = 0; i < batchUtxos.length; i++) {
+    const ssigLen = estimateInputScriptSigBytesInSet(batchUtxos, i);
+    bytes += 32 + 4 + (ssigLen >= 253 ? 3 : 1) + ssigLen + 4;
   }
   let minOutSat = 0n;
   if (sweptTokens.length > 0) {
@@ -1885,6 +2140,26 @@ function estimateBatchWireAndDust(params: {
   const estBytes = bytes + 320;
   const requiredFeeSat = BigInt(Math.ceil(estBytes * feeRate)) + 150n;
   const batchInSat = batchUtxos.reduce((s, u) => s + u.valueSat, 0n);
+
+  // For v4 Mode 2 (tx_builder), cap batch opCost headroom (~10.6k/plain in, ~28k/token in <= 700k)
+  const hasV4Escape = batchUtxos.some(
+    (u) => u.version === "hybrid-v4" && u.hybridBranch === "migration-escape"
+  );
+  if (hasV4Escape) {
+    const plainCnt = batchUtxos.filter((u) => !u.token).length + (extraRelayInputBytes > 0 ? 1 : 0);
+    const tokCnt = batchUtxos.filter((u) => Boolean(u.token)).length;
+    const estTxBuilderCost = 52_000 + plainCnt * 11_000 + tokCnt * 30_000 + sweptTokens.length * 25_000;
+    if (estTxBuilderCost > 750_000) {
+      return {
+        estBytes: SAFE_BATCH_TX_BYTES + 1,
+        requiredFeeSat,
+        minOutSat,
+        batchInSat,
+        surplusSat: batchInSat - requiredFeeSat - minOutSat,
+      };
+    }
+  }
+
   return {
     estBytes,
     requiredFeeSat,
@@ -1980,7 +2255,10 @@ export function planVaultSweepBatches(params: {
 
   // Helper: surplus-first greedy bin packer for disjoint mode
   const packDisjoint = (groupByCategory: boolean): VaultSweepBatchPlan | null => {
-    const totalInputWire = params.utxos.reduce((s, u) => s + estimateVaultInputWireBytes(u), 0);
+    const totalInputWire = params.utxos.reduce((s, _, idx) => {
+      const ssigLen = estimateInputScriptSigBytesInSet(params.utxos, idx);
+      return s + 32 + 4 + (ssigLen >= 253 ? 3 : 1) + ssigLen + 4;
+    }, 0);
     const minBins = Math.max(2, Math.ceil((totalInputWire + 1000) / (SAFE_BATCH_TX_BYTES - 1200)));
 
     const bins: VaultSpendUtxo[][] = Array.from({ length: minBins }, () => []);
@@ -2387,19 +2665,25 @@ const MAX_CASHTOKEN_FT_AMOUNT_TX = 9_223_372_036_854_775_807n;
 export function estimateVaultWithdrawalFeeSat(params: {
   expectedScriptSigBytes: number;
   fallbackScriptSigBytes?: number;
+  followerScriptSigBytes?: number;
   inputCount: number;
   tokenOutputCount?: number;
   feeRateSatPerByte?: number;
 }): bigint {
   const inputs = Math.max(1, Math.floor(params.inputCount));
   const tokOuts = Math.max(0, Math.floor(params.tokenOutputCount ?? 0));
-  const perInputScriptSig = Math.max(
+  const leaderScriptSig = Math.max(
     1,
     params.expectedScriptSigBytes,
     params.fallbackScriptSigBytes ?? 0
   );
+  const followerScriptSig = params.followerScriptSigBytes ?? leaderScriptSig;
   const rate = params.feeRateSatPerByte ?? 1.25;
-  const estBytes = inputs * (perInputScriptSig + 45) + tokOuts * 100 + 220;
+  const estBytes =
+    (leaderScriptSig + 45) +
+    Math.max(0, inputs - 1) * (followerScriptSig + 45) +
+    tokOuts * 100 +
+    220;
   const rawSat = Math.ceil(estBytes * rate);
   const rounded = Math.ceil(rawSat / 1000) * 1000;
   return BigInt(Math.max(2000, rounded));

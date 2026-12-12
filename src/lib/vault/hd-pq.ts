@@ -61,6 +61,7 @@ export const PQ_HD_SCHEMES = {
   HYBRID_FNDSA_512: 101,
   HYBRID_LMS_256: 102,
   HYBRID_LMS_192: 103,
+  HYBRID_V4_ROUTER_A: 104,
 
   // Band 200..299: Dual-Path / MAST (fast OR fallback)
   DUAL_PURE_LMS256_SLHDSA: 200,
@@ -198,6 +199,8 @@ export function schemeIdForVaultProfile(
       return PQ_HD_SCHEMES.PURE_LMS_256;
     case "hybrid":
       return PQ_HD_SCHEMES.HYBRID_SLHDSA_128S;
+    case "hybrid-v4":
+      return PQ_HD_SCHEMES.HYBRID_V4_ROUTER_A;
     case "hybrid-escape": {
       if (
         !legKinds ||

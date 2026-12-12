@@ -74,6 +74,7 @@ import {
   OP_CHECKDATASIGVERIFY,
   OP_CHECKSIGVERIFY,
   OP_DEFINE,
+  OP_DEPTH,
   OP_DROP,
   OP_DUP,
   OP_ELSE,
@@ -86,11 +87,13 @@ import {
   OP_HASH256,
   OP_IF,
   OP_IFDUP,
+  OP_INPUTBYTECODE,
   OP_INPUTINDEX,
   OP_INPUTSEQUENCENUMBER,
   OP_INVOKE,
   OP_LESSTHAN,
   OP_LSHIFTNUM,
+  OP_MUL,
   OP_NEGATE,
   OP_NIP,
   OP_NOT,
@@ -157,6 +160,7 @@ export const P2SH20_SECURITY_WARNING =
 
 export type VaultProfileId =
   | "hybrid"
+  | "hybrid-v4"
   | "hybrid-escape"
   | "v2-cashtokens"
   | "shrincs-dual"
@@ -244,6 +248,19 @@ export const VAULT_PROFILE_META: Record<VaultProfileId, VaultProfileMetadata> = 
     usesSecp256k1: true,
     recommended: true,
     approxScriptSigBytes: "9,765 B / 9,785 B",
+  },
+  "hybrid-v4": {
+    id: "hybrid-v4",
+    name: "SPHINCS+ & Schnorr v4 (Router A · Aggregating)",
+    shortName: "Hybrid v4 (Router A)",
+    tagline:
+      "57 B shell + 169 B router_a ((secp0 AND slh1) OR slh2) with 59 B followers (~880 inputs/TX) and 0-SigCheck HYB-AGG escape.",
+    familyBadge: "v4 Router A",
+    securityBits: "128-bit PQ + Classical",
+    stateful: false,
+    hasDualPathFallback: true,
+    usesSecp256k1: true,
+    approxScriptSigBytes: "9,844 B + 59 B/in",
   },
   "hybrid-escape": {
     id: "hybrid-escape",
@@ -423,7 +440,7 @@ export function profileUsesLattice(
   if (profile === "composite") {
     return Boolean(legKinds?.some(legKindUsesLattice));
   }
-  if (profile === "hybrid" || profile === "hybrid-escape") {
+  if (profile === "hybrid" || profile === "hybrid-v4" || profile === "hybrid-escape") {
     return Boolean(
       legKinds?.some(legKindUsesLattice) || (escapePqKind && legKindUsesLattice(escapePqKind))
     );
@@ -439,7 +456,7 @@ export function specUsesLattice(spec: VaultSpec): boolean {
 }
 
 export function isUniversalHybridEscapeProfile(profile: VaultProfileId): boolean {
-  return profile === "hybrid" || profile === "hybrid-escape";
+  return profile === "hybrid" || profile === "hybrid-v4" || profile === "hybrid-escape";
 }
 
 // ─── Universal Hybrid + Escape Composable Modules (317 B prevout_0, 'HYB-MIG\x02') ──
@@ -1201,6 +1218,443 @@ export function getCanonicalHybridVerifierBodySha256Hex(): string {
   return bytesToHex(sha256.hash(getCanonicalHybridVerifierBodyBytes()));
 }
 
+// ─── Universal Post-Quantum Vault v4.1 (Profile A: router_a) ─────────────────
+
+export const V4_SHELL_BYTES = 57;
+export const V4_SHELL_PREFIX_HEX = "748c6376a820";
+export const V4_SHELL_SUFFIX_HEX = "885689568a6776c7c0c788ca517f75014f8768";
+export const V4_FOLLOWER_SCRIPTSIG_BYTES = 59;
+export const V4_ROUTER_A_BYTES = 169;
+
+export const V4_CS_CDS_TAIL_BYTES = 12;
+export const V4_CS_CDS_TAIL_SHA256 =
+  "64d013573f8e8b80992a4976d398f6e91119d128e22bad29d5b54b647b65d097";
+export const V4_HYBRID_CDS_PREFIX_BYTES = 41;
+export const V4_HYBRID_CDS_PREFIX_SHA256 =
+  "5da887c5d173d7d373eac3d8d29cc1e968495ab299066b0723626c183350a643";
+export const V4_VERIFIER_BODY_BYTES = 655;
+export const V4_VERIFIER_BODY_SHA256 =
+  "31be7c7935d6a6d7d3fb859499b264b20d1622f4c2a0e508036b0496064bc7d3";
+export const V4_S16_FLUSH_BYTES = 11;
+export const V4_S16_FLUSH_SHA256 =
+  "10b4bfca83fc13da764f7784befb79d1d4259f16c79006a3464a49c6c1381b3c";
+export const V4_TOK_IN_PREFIX_BYTES = 32;
+export const V4_TOK_IN_PREFIX_SHA256 =
+  "13d7c3c071f49869874958c06820c8e14e029c2d608fd879042405237d5c789f";
+export const V4_TOK_OUT_PREFIX_BYTES = 30;
+export const V4_TOK_OUT_PREFIX_SHA256 =
+  "5de41566341a9a71139533fa2510cbf08e6a896e370b0628eaad1b80f3e1a99e";
+export const V4_TX_BUILDER_BYTES = 316;
+export const V4_TX_BUILDER_SHA256 =
+  "4ddaf47b537017ffb72b2a8087fd128d8fee055852a113bb3b3589581c8f270f";
+
+export const V4_A_HYBRID_FILLER_BYTES = 800;
+export const V4_A_HYBRID_AGG_SCRIPTSIG_BYTES = 9844;
+export const V4_A_HYBRID_SINGLE_SCRIPTSIG_BYTES = 9841;
+export const V4_A_ESCAPE_AGG_FILLER_BYTES = 896;
+export const V4_A_ESCAPE_SINGLE_FILLER_BYTES = 898;
+export const V4_A_ESCAPE_SCRIPTSIG_BYTES = 10000;
+
+/** Domain tag for v4 Mode 2 `tx_builder`: `'HYB-AGG\x01'`. */
+export const V4_HYB_AGG_DOMAIN = Uint8Array.of(
+  0x48, 0x59, 0x42, 0x2d, 0x41, 0x47, 0x47, 0x01
+);
+
+/** Layer 1: Immutable 57 B P2SH32/P2SH20 outer shell (`prevout_a`). */
+export function buildV4OuterShell(routerHash32: Uint8Array): ScriptBuilder {
+  if (routerHash32.length !== 32) {
+    throw new Error(`Expected 32-byte routerHash32, got ${routerHash32.length} B`);
+  }
+  const s = new ScriptBuilder();
+  s.comment("=== Layer 1: v4 Immutable Outer Shell (57 B) ===");
+  s.op(OP_DEPTH, OP_1SUB, OP_IF);
+  s.op(OP_DUP, OP_SHA256).data(routerHash32, "ROUTER_HASH").op(OP_EQUALVERIFY);
+  s.num(6).op(OP_DEFINE).num(6).op(OP_INVOKE);
+  s.op(OP_ELSE);
+  s.op(OP_DUP, OP_UTXOBYTECODE, OP_INPUTINDEX, OP_UTXOBYTECODE, OP_EQUALVERIFY);
+  s.op(OP_INPUTBYTECODE).num(1).op(OP_SPLIT, OP_DROP).data(Uint8Array.of(0x4f)).op(OP_EQUAL);
+  s.op(OP_ENDIF);
+  return s;
+}
+
+/** Layer 2: Profile A Router — `(Schnorr AND PQ_1) OR PQ_2` (169 B, Fn `<6>`). */
+export function buildV4RouterA(params: {
+  compoundPkHash32: Uint8Array;
+  mainCdsHash32: Uint8Array;
+  escPkHash32: Uint8Array;
+  escCdsHash32: Uint8Array;
+}): ScriptBuilder {
+  for (const [name, buf] of [
+    ["compoundPkHash32", params.compoundPkHash32],
+    ["mainCdsHash32", params.mainCdsHash32],
+    ["escPkHash32", params.escPkHash32],
+    ["escCdsHash32", params.escCdsHash32],
+  ] as const) {
+    if (buf.length !== 32) throw new Error(`Expected 32-byte ${name}, got ${buf.length} B`);
+  }
+  const s = new ScriptBuilder();
+  s.comment("=== Layer 2: Profile A Router — (secp0 AND slh1) OR slh2 (169 B, Fn <6>) ===");
+  s.op(OP_DUP, OP_SIZE, OP_EQUALVERIFY, OP_IF);
+  s.data(params.compoundPkHash32, "COMPOUND_PK_HASH");
+  s.data(params.mainCdsHash32, "MAIN_CDS_HASH");
+  s.op(OP_ELSE);
+  s.data(params.escPkHash32, "ESC_PK_HASH");
+  s.data(params.escCdsHash32, "ESC_CDS_HASH");
+  s.op(OP_ENDIF);
+  s.op(OP_ROT, OP_DUP, OP_SHA256, OP_ROT, OP_EQUALVERIFY);
+  s.num(1).op(OP_DEFINE);
+  s.op(OP_SWAP, OP_DUP, OP_HASH256, OP_ROT, OP_EQUALVERIFY);
+  s.op(OP_ROT, OP_DUP).num(2).op(OP_DEFINE);
+  s.op(OP_INPUTINDEX, OP_OUTPOINTTXHASH, OP_CAT);
+  s.op(OP_INPUTINDEX, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_SWAP).num(1).op(OP_INVOKE, OP_VERIFY);
+  s.num(2).op(OP_INVOKE);
+  s.num(1);
+  return s;
+}
+
+/** Zero-OP_CHECKSIG raw-message Hybrid Schnorr CDS Prefix (41 B). */
+export function buildV4HybridCdsPrefix(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v4 Universal Hybrid Schnorr CDS Prefix (41 B, Raw Msg) ===");
+  s.op(OP_TOALTSTACK);
+  s.op(OP_ROT, OP_SIZE, OP_IF);
+  s.op(OP_SWAP).num(33).op(OP_SPLIT).num(1).op(OP_SPLIT);
+  s.op(OP_SWAP, OP_FROMALTSTACK, OP_EQUALVERIFY, OP_TOALTSTACK);
+  s.op(OP_SWAP).num(1).op(OP_SPLIT, OP_SWAP).data(Uint8Array.of(0x40)).op(OP_EQUALVERIFY);
+  s.num(64).op(OP_SPLIT, OP_SIZE, OP_VERIFY, OP_TOALTSTACK);
+  s.num(2).op(OP_PICK).num(2).op(OP_ROLL, OP_CHECKDATASIGVERIFY);
+  s.op(OP_FROMALTSTACK, OP_SWAP, OP_FROMALTSTACK);
+  s.op(OP_ELSE);
+  s.op(OP_FROMALTSTACK, OP_DROP, OP_ROT, OP_ROT);
+  s.op(OP_ENDIF);
+  return s;
+}
+
+/** v4 1-Shot Hybrid CDS Verifier Body for SLH-DSA-128s (655 B). */
+export function buildV4VerifierBody(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v4 Hybrid CDS Verifier Body (655 B, Raw Msg) ===");
+  s.op(OP_8); // pq_tag = 0x08 (SLH-DSA-SHA2-128s)
+  s.raw(buildV4HybridCdsPrefix());
+  s.raw(buildHybridSlhdsaCdsBody());
+  return s;
+}
+
+/** Layer 3 Mode 1: Constant 12 B `cs_cds_tail` gadget (Fn `<7>`). */
+export function buildV4CsCdsTail(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== Layer 3: cs_cds_tail (12 B, Fn <7>) ===");
+  s.num(3).op(OP_PICK, OP_SIZE).num(64).op(OP_NUMEQUALVERIFY);
+  s.num(2).op(OP_ROLL, OP_CAT);
+  s.op(OP_OVER, OP_CHECKSIGVERIFY);
+  s.op(OP_CHECKDATASIGVERIFY);
+  return s;
+}
+
+/** SHA256-S16 Fn `<3>`: 1,015 B block flush helper (11 B). */
+export function buildV4S16Flush(): ScriptBuilder {
+  return new ScriptBuilder()
+    .num(1014)
+    .op(OP_SPLIT, OP_SWAP)
+    .data(Uint8Array.of(0x00))
+    .op(OP_CAT, OP_SHA256, OP_SWAP, OP_CAT);
+}
+
+/** SHA256-S16 Fn `<4>`: 114 B token prevout prefix builder (32 B). */
+export function buildV4TokInPrefix(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.data(Uint8Array.of(0x00)).op(OP_CAT).num(33).op(OP_SPLIT, OP_DROP);
+  s.op(OP_OVER, OP_UTXOVALUE).num(8).op(OP_NUM2BIN).data(Uint8Array.of(0x01)).op(OP_CAT);
+  s.num(2).op(OP_PICK, OP_UTXOTOKENAMOUNT).num(8).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_SWAP, OP_CAT);
+  s.op(OP_OVER, OP_UTXOTOKENCOMMITMENT, OP_SHA256, OP_CAT);
+  s.op(OP_FROMALTSTACK, OP_FROMALTSTACK).num(73).op(OP_ADD, OP_TOALTSTACK, OP_TOALTSTACK);
+  return s;
+}
+
+/** SHA256-S16 Fn `<5>`: 114 B token output prefix builder (30 B). */
+export function buildV4TokOutPrefix(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.data(Uint8Array.of(0x00)).op(OP_CAT).num(33).op(OP_SPLIT, OP_DROP);
+  s.op(OP_OVER, OP_OUTPUTVALUE).num(8).op(OP_NUM2BIN).data(Uint8Array.of(0x01)).op(OP_CAT);
+  s.num(2).op(OP_PICK, OP_OUTPUTTOKENAMOUNT).num(8).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_SWAP, OP_CAT);
+  s.op(OP_OVER, OP_OUTPUTTOKENCOMMITMENT, OP_SHA256, OP_CAT);
+  s.op(OP_FROMALTSTACK).num(73).op(OP_ADD, OP_TOALTSTACK);
+  return s;
+}
+
+/** Layer 3 Mode 2: Zero-OP_CHECKSIG 3-Stream SHA256-S16 Full-TX Builder (316 B, `'HYB-AGG\x01'`). */
+export function buildV4TxBuilder(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== Layer 3: Zero-OP_CHECKSIG Full-TX Builder (316 B, 'HYB-AGG\\x01') ===");
+  s.data(buildV4S16Flush().toBytes(), "S16_FLUSH").num(3).op(OP_DEFINE);
+  s.data(buildV4TokInPrefix().toBytes(), "TOK_IN_PREFIX").num(4).op(OP_DEFINE);
+  s.data(buildV4TokOutPrefix().toBytes(), "TOK_OUT_PREFIX").num(5).op(OP_DEFINE);
+
+  s.op(OP_DUP).data(Uint8Array.of(0xfe)).op(OP_AND).data(Uint8Array.of(0x00)).op(OP_EQUALVERIFY);
+  s.op(OP_DUP, OP_IF);
+  s.op(OP_INPUTINDEX, OP_UTXOBYTECODE, OP_DUP, OP_SHA256);
+  s.op(OP_ELSE);
+  s.data(Uint8Array.of(0x6a)).num(0);
+  s.op(OP_ENDIF);
+
+  // Streams 1 + 2: Input wire stream (IV = 1) & Prevout stream (IV = 2)
+  s.op(OP_TXINPUTCOUNT).num(41).op(OP_MUL, OP_TOALTSTACK);
+  s.num(1).num(32).op(OP_NUM2BIN, OP_TOALTSTACK);
+  s.num(2).num(32).op(OP_NUM2BIN);
+  s.op(OP_TXINPUTCOUNT, OP_BEGIN, OP_1SUB);
+
+  // Stream 1 (42B wire input)
+  s.op(OP_DUP, OP_OUTPOINTTXHASH);
+  s.op(OP_OVER, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_OVER, OP_INPUTSEQUENCENUMBER).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_FROMALTSTACK, OP_SWAP, OP_CAT);
+  s.op(OP_SIZE).num(1014).op(OP_GREATERTHAN, OP_IF).num(3).op(OP_INVOKE, OP_ENDIF);
+  s.op(OP_TOALTSTACK);
+
+  // Stream 2 (41B plain / 114B token prevout + <64B sole-leader guard)
+  s.op(OP_DUP, OP_UTXOTOKENCATEGORY, OP_SIZE, OP_IF);
+  s.num(4).op(OP_INVOKE);
+  s.op(OP_ELSE);
+  s.op(OP_DROP, OP_DUP, OP_UTXOVALUE).num(9).op(OP_NUM2BIN);
+  s.op(OP_ENDIF);
+  s.op(OP_OVER, OP_UTXOBYTECODE, OP_DUP).num(6).op(OP_PICK, OP_EQUAL, OP_IF);
+  s.op(OP_DROP, OP_OVER, OP_INPUTINDEX, OP_NUMNOTEQUAL, OP_IF);
+  s.op(OP_OVER, OP_INPUTBYTECODE, OP_SIZE, OP_NIP).num(64).op(OP_LESSTHAN, OP_VERIFY);
+  s.op(OP_ENDIF);
+  s.num(3).op(OP_PICK);
+  s.op(OP_ELSE, OP_SHA256, OP_ENDIF, OP_CAT);
+
+  s.op(OP_ROT, OP_SWAP, OP_CAT);
+  s.op(OP_SIZE).num(1014).op(OP_GREATERTHAN, OP_IF).num(3).op(OP_INVOKE, OP_ENDIF);
+  s.op(OP_SWAP, OP_IFDUP, OP_NOT, OP_UNTIL);
+
+  // Finalize Stream 1 (in_hash) and Stream 2 (prevout_hash)
+  s.op(OP_NIP, OP_NIP, OP_FROMALTSTACK);
+  s.op(OP_TXINPUTCOUNT).num(42).op(OP_MUL).num(8).op(OP_NUM2BIN, OP_CAT);
+  s.data(Uint8Array.of(0x01)).op(OP_CAT, OP_SHA256);
+  s.op(OP_SWAP, OP_FROMALTSTACK).num(8).op(OP_NUM2BIN, OP_CAT);
+  s.data(Uint8Array.of(0x01)).op(OP_CAT, OP_SHA256, OP_CAT);
+
+  // Stream 3: Output stream (IV = 3)
+  s.op(OP_TXOUTPUTCOUNT).num(41).op(OP_MUL, OP_TOALTSTACK);
+  s.num(3).num(32).op(OP_NUM2BIN);
+  s.op(OP_TXOUTPUTCOUNT, OP_BEGIN, OP_1SUB);
+  s.op(OP_DUP, OP_OUTPUTTOKENCATEGORY, OP_SIZE, OP_IF);
+  s.num(5).op(OP_INVOKE);
+  s.op(OP_ELSE);
+  s.op(OP_DROP, OP_DUP, OP_OUTPUTVALUE).num(9).op(OP_NUM2BIN);
+  s.op(OP_ENDIF);
+  s.op(OP_OVER, OP_OUTPUTBYTECODE, OP_SHA256, OP_CAT);
+  s.op(OP_ROT, OP_SWAP, OP_CAT);
+  s.op(OP_SIZE).num(1014).op(OP_GREATERTHAN, OP_IF).num(3).op(OP_INVOKE, OP_ENDIF);
+  s.op(OP_SWAP, OP_IFDUP, OP_NOT, OP_UNTIL);
+  s.op(OP_FROMALTSTACK).num(8).op(OP_NUM2BIN, OP_CAT).data(Uint8Array.of(0x01)).op(OP_CAT, OP_SHA256);
+
+  // Final 164 B preimage -> SHA256
+  s.op(OP_CAT, OP_SWAP).data(V4_HYB_AGG_DOMAIN, "HYB_AGG_V1").op(OP_SWAP, OP_CAT);
+  s.op(OP_TXVERSION).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_TXLOCKTIME).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_INPUTINDEX).num(4).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_TXINPUTCOUNT).num(4).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_TXOUTPUTCOUNT).num(4).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_INPUTINDEX, OP_OUTPOINTTXHASH, OP_CAT);
+  s.op(OP_INPUTINDEX, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_SWAP, OP_CAT, OP_SHA256);
+  return s;
+}
+
+let cachedV4VerifierBody: Uint8Array | null = null;
+export function getCanonicalV4VerifierBodyBytes(): Uint8Array {
+  if (!cachedV4VerifierBody) cachedV4VerifierBody = buildV4VerifierBody().toBytes();
+  return cachedV4VerifierBody;
+}
+
+let cachedV4CsCdsTail: Uint8Array | null = null;
+export function getCanonicalV4CsCdsTailBytes(): Uint8Array {
+  if (!cachedV4CsCdsTail) cachedV4CsCdsTail = buildV4CsCdsTail().toBytes();
+  return cachedV4CsCdsTail;
+}
+
+let cachedV4TxBuilder: Uint8Array | null = null;
+export function getCanonicalV4TxBuilderBytes(): Uint8Array {
+  if (!cachedV4TxBuilder) cachedV4TxBuilder = buildV4TxBuilder().toBytes();
+  return cachedV4TxBuilder;
+}
+
+/** Assemble a Layer 3 Mode 1 (`cs_cds_tail`) spend_script (94 B agg / 92 B single w/ F = 800). */
+export function buildV4SpendScriptCsCds(params: {
+  mid32: Uint8Array;
+  sighashType: number;
+  secpPk33: Uint8Array;
+  fillerBytes: number;
+  aggregating: boolean;
+}): ScriptBuilder {
+  if (params.mid32.length !== 32) throw new Error("Expected 32-byte mid32");
+  if (!isValidSecp256k1CompressedPubkey(params.secpPk33)) {
+    throw new Error("Invalid 33-byte secp256k1 pubkey");
+  }
+  const s = new ScriptBuilder();
+  if (params.fillerBytes > 0) emitInputFillerCheck(s, params.fillerBytes);
+  s.data(params.mid32, "MID32");
+  s.data(Uint8Array.of(params.sighashType), "HT");
+  s.data(params.secpPk33, "SECP_PK");
+  s.data(getCanonicalV4CsCdsTailBytes(), "CS_CDS_TAIL").num(7).op(OP_DEFINE).num(7).op(OP_INVOKE);
+  if (params.aggregating) {
+    s.num(-1).op(OP_EQUALVERIFY);
+  }
+  return s;
+}
+
+/** Assemble a Layer 3 Mode 2 (`tx_builder`, `'HYB-AGG\x01'`) spend_script (359 B agg / 358 B single). */
+export function buildV4SpendScriptTxBuilder(params: {
+  hybAggDigest32: Uint8Array;
+  fillerBytes: number;
+  aggregating: boolean;
+}): ScriptBuilder {
+  if (params.hybAggDigest32.length !== 32) throw new Error("Expected 32-byte hybAggDigest32");
+  const s = new ScriptBuilder();
+  if (params.fillerBytes > 0) emitInputFillerCheck(s, params.fillerBytes);
+  if (params.aggregating) {
+    s.num(-1).op(OP_EQUALVERIFY);
+  }
+  // Exact 1-byte tx_flags push: <0x01> (OP_1) or <0x00> (0x01 0x00) for OP_AND width parity
+  s.data(Uint8Array.of(params.aggregating ? 0x01 : 0x00), "TX_FLAGS");
+  s.rawBytes(getCanonicalV4TxBuilderBytes(), "TX_BUILDER");
+  s.data(params.hybAggDigest32, "HYB_AGG_DIGEST").op(OP_EQUALVERIFY);
+  return s;
+}
+
+/**
+ * Compute exact 32-byte `'HYB-AGG\x01'` full-transaction commitment digest matching
+ * v4 Mode 2 `tx_builder` (316 B, 3-stream SHA256-S16).
+ */
+export function computeHybAggV1Digest(
+  tx: TransactionBch,
+  sourceOutputs: Output[],
+  inputIndex: number,
+  txFlags: 0x00 | 0x01
+): Uint8Array {
+  if (tx.inputs.length === 0 || tx.outputs.length === 0) {
+    throw new Error("HYB-AGG v1 digest requires at least 1 input and 1 output");
+  }
+  if (sourceOutputs.length !== tx.inputs.length) {
+    throw new Error(`sourceOutputs length (${sourceOutputs.length}) != tx.inputs length (${tx.inputs.length})`);
+  }
+  if (!Number.isInteger(inputIndex) || inputIndex < 0 || inputIndex >= tx.inputs.length) {
+    throw new Error(`Invalid inputIndex (${inputIndex}) for ${tx.inputs.length} inputs`);
+  }
+
+  const pushS16 = (state: Uint8Array, rec: Uint8Array): Uint8Array => {
+    const next = concatBytes(state, rec);
+    if (next.length > 1014) {
+      return concatBytes(
+        sha256.hash(concatBytes(next.subarray(0, 1014), Uint8Array.of(0x00))),
+        next.subarray(1014)
+      );
+    }
+    return next;
+  };
+
+  const finalizeS16 = (state: Uint8Array, payloadLen: bigint): Uint8Array =>
+    sha256.hash(concatBytes(state, encodeSignedNum2Bin(payloadLen, 8), Uint8Array.of(0x01)));
+
+  const encodeUtxoOrOutRec = (o: Output): Uint8Array => {
+    const tokCat = introspectTokenCategoryBytes(o.token);
+    const bcHash = sha256.hash(o.lockingBytecode);
+    if (tokCat.length === 0) {
+      return concatBytes(encodeSignedNum2Bin(o.valueSatoshis, 9), bcHash);
+    }
+    const pad33Cat = concatBytes(tokCat, Uint8Array.of(0x00)).subarray(0, 33);
+    const commHash = sha256.hash(o.token?.nft?.commitment ?? new Uint8Array(0));
+    return concatBytes(
+      encodeSignedNum2Bin(o.valueSatoshis, 8),
+      Uint8Array.of(0x01),
+      encodeSignedNum2Bin(o.token?.amount ?? 0n, 8),
+      pad33Cat,
+      commHash,
+      bcHash
+    );
+  };
+
+  let inState = encodeSignedNum2Bin(1n, 32);
+  let prevState = encodeSignedNum2Bin(2n, 32);
+  let prevPayloadLen = 0n;
+
+  for (let i = tx.inputs.length - 1; i >= 0; i--) {
+    const inp = tx.inputs[i];
+    const inRec = concatBytes(
+      reverseBytes(inp.outpointTransactionHash),
+      encodeSignedNum2Bin(BigInt(inp.outpointIndex >>> 0), 5),
+      encodeSignedNum2Bin(BigInt(inp.sequenceNumber >>> 0), 5)
+    );
+    inState = pushS16(inState, inRec);
+
+    const prevRec = encodeUtxoOrOutRec(sourceOutputs[i]);
+    prevPayloadLen += BigInt(prevRec.length);
+    prevState = pushS16(prevState, prevRec);
+  }
+
+  const inHash = finalizeS16(inState, BigInt(tx.inputs.length) * 42n);
+  const prevoutHash = finalizeS16(prevState, prevPayloadLen);
+
+  let outState = encodeSignedNum2Bin(3n, 32);
+  let outPayloadLen = 0n;
+  for (let j = tx.outputs.length - 1; j >= 0; j--) {
+    const outRec = encodeUtxoOrOutRec(tx.outputs[j]);
+    outPayloadLen += BigInt(outRec.length);
+    outState = pushS16(outState, outRec);
+  }
+  const outHash = finalizeS16(outState, outPayloadLen);
+
+  const currIn = tx.inputs[inputIndex];
+  return sha256.hash(
+    concatBytes(
+      V4_HYB_AGG_DOMAIN,
+      Uint8Array.of(txFlags),
+      encodeSignedNum2Bin(BigInt(tx.version | 0), 5),
+      encodeSignedNum2Bin(BigInt(tx.locktime >>> 0), 5),
+      encodeSignedNum2Bin(BigInt(inputIndex), 4),
+      encodeSignedNum2Bin(BigInt(tx.inputs.length), 4),
+      encodeSignedNum2Bin(BigInt(tx.outputs.length), 4),
+      reverseBytes(currIn.outpointTransactionHash),
+      encodeSignedNum2Bin(BigInt(currIn.outpointIndex >>> 0), 5),
+      inHash,
+      prevoutHash,
+      outHash
+    )
+  );
+}
+
+/** Deterministic reconstruction of Profile A's 169 B `router_a` from public key commitments. */
+export function buildV4RouterAForSpec(spec: VaultSpec): Uint8Array {
+  if (
+    spec.profile !== "hybrid-v4" ||
+    spec.legs.length !== 2 ||
+    spec.legs[0].kind !== "secp256k1" ||
+    spec.legs[1].kind !== "slhdsa-128s" ||
+    (spec.escapePqKind ?? "slhdsa-128s") !== "slhdsa-128s" ||
+    !spec.escapePkHashHex
+  ) {
+    throw new Error("hybrid-v4 requires [secp256k1, slhdsa-128s], escapePqKind=slhdsa-128s, and escapePkHashHex");
+  }
+  const secpPk = validateLegPublic(spec.legs[0]);
+  const slh1Pk = validateLegPublic(spec.legs[1]);
+  const escPkHash32 = hexToBytes(spec.escapePkHashHex.trim().replace(/^0x/i, "").toLowerCase());
+  if (escPkHash32.length !== 32) {
+    throw new Error(`hybrid-v4 requires 32-byte escapePkHashHex, got ${escPkHash32.length} B`);
+  }
+  const compoundPk66 = buildHybridCompoundPubkey(secpPk, slh1Pk);
+  return buildV4RouterA({
+    compoundPkHash32: hash256(compoundPk66),
+    mainCdsHash32: sha256.hash(getCanonicalV4VerifierBodyBytes()),
+    escPkHash32,
+    escCdsHash32: sha256.hash(getCanonicalHybridSlhdsaCdsBodyBytes()),
+  }).toBytes();
+}
+
 // ─── Strict RFC 8554 / SP 800-208 Compact-Loop LMS Verifier (~335 B) ─────────
 
 /**
@@ -1855,6 +2309,21 @@ export function compileUniversalVault(
     const rdmLen = legacyBytes.length;
     expectedScriptSigBytes = minimalPushLen(SLHDSA_SIG_SIZE) + minimalPushLen(rdmLen);
     primaryKeyHex = bytesToHex(pk32);
+  } else if (spec.profile === "hybrid-v4") {
+    const routerA = buildV4RouterAForSpec(spec);
+    const routerAHash32 = sha256.hash(routerA);
+    builder = buildV4OuterShell(routerAHash32);
+    const secpPk = validateLegPublic(spec.legs[0]);
+    const slh1Pk = validateLegPublic(spec.legs[1]);
+    const compoundPkHash32 = hash256(buildHybridCompoundPubkey(secpPk, slh1Pk));
+    const escPkHash32 = hexToBytes(spec.escapePkHashHex!.trim().replace(/^0x/i, "").toLowerCase());
+
+    usesCsCds = true;
+    inputFillerBytes = V4_A_HYBRID_FILLER_BYTES;
+    fallbackFillerBytes = V4_A_ESCAPE_AGG_FILLER_BYTES;
+    expectedScriptSigBytes = V4_A_HYBRID_AGG_SCRIPTSIG_BYTES;
+    fallbackScriptSigBytes = V4_A_ESCAPE_SCRIPTSIG_BYTES;
+    primaryKeyHex = bytesToHex(hash256(concatBytes(compoundPkHash32, escPkHash32)));
   } else if (spec.profile === "hybrid" || spec.profile === "hybrid-escape") {
     const pq1Kind = spec.legs[1]?.kind as PqLegKind;
     const pq2Kind: PqLegKind = spec.escapePqKind ?? "slhdsa-128s";

@@ -578,16 +578,14 @@ export function WithdrawTab({
   }, [selectedTokensSummary]);
 
   // Estimate whether selected UTXOs exceed BCH's 100 KB single-TX limit and preview multi-TX batch plan
+  const isV4Aggregating = vault.version === "hybrid-v4";
   const estimatedSelectedTxBytes = useMemo(() => {
     if (selectedUtxos.length === 0) return 0;
-    return (
-      10 +
-      selectedUtxos.length * (perInputExpectedScriptSig + 45) +
-      estimatedTokenOutputBytes +
-      (opReturn.trim() ? 240 : 0) +
-      320
-    );
-  }, [selectedUtxos.length, perInputExpectedScriptSig, estimatedTokenOutputBytes, opReturn]);
+    const inputsWireBytes = isV4Aggregating
+      ? (perInputExpectedScriptSig + 45) + Math.max(0, selectedUtxos.length - 1) * 102
+      : selectedUtxos.length * (perInputExpectedScriptSig + 45);
+    return 10 + inputsWireBytes + estimatedTokenOutputBytes + (opReturn.trim() ? 240 : 0) + 320;
+  }, [selectedUtxos.length, isV4Aggregating, perInputExpectedScriptSig, estimatedTokenOutputBytes, opReturn]);
   const needsMultiTxBatch = selectedUtxos.length > 1 && estimatedSelectedTxBytes > 98_500;
   const isFullSweepConfig =
     bchMode === "max" &&
@@ -713,8 +711,11 @@ export function WithdrawTab({
   const estimatedMinFeeSat = useMemo(() => {
     const n = Math.max(1, lmsInputsRequired);
     const rate = Math.max(1.05, parseFloat(feeRate) || 1.15);
-    return BigInt(Math.ceil((n * (perInputExpectedScriptSig + 45) + 180) * rate));
-  }, [lmsInputsRequired, perInputExpectedScriptSig, feeRate]);
+    const inputBytes = isV4Aggregating
+      ? (perInputExpectedScriptSig + 45) + Math.max(0, n - 1) * 102
+      : n * (perInputExpectedScriptSig + 45);
+    return BigInt(Math.ceil((inputBytes + 180) * rate));
+  }, [lmsInputsRequired, isV4Aggregating, perInputExpectedScriptSig, feeRate]);
   const needsExternalFee =
     !needsMultiTxBatch && selectedUtxos.length > 0 && selectedBchSat < estimatedMinFeeSat + 800n;
 
@@ -859,7 +860,8 @@ export function WithdrawTab({
     bchMode === "max" &&
     extraRecipients.length === 0 &&
     (!hasAnySelectedTokens || effectiveSweepAllTokens);
-  const isAddressReuseSafeSpend = vault.version === "hybrid" && !isHybridEscape;
+  const isAddressReuseSafeSpend =
+    (vault.version === "hybrid" || vault.version === "hybrid-v4") && !isHybridEscape;
   const showPartialSpendWarning =
     !isAddressReuseSafeSpend &&
     !isHybridEscape &&

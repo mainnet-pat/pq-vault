@@ -552,6 +552,50 @@ export function VaultSchemePicker({
                 </div>
               </div>
             </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onChangeProfile("hybrid-v4")}
+              aria-pressed={profile === "hybrid-v4"}
+              className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
+                profile === "hybrid-v4"
+                  ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
+                  : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
+              }`}
+            >
+              <span
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                  profile === "hybrid-v4"
+                    ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
+                    : "border-[#C8C0B2] bg-white text-transparent"
+                }`}
+              >
+                <Check className="h-3.5 w-3.5 stroke-[3]" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#17202A]">
+                    Hybrid v4 Router A ((secp0 AND slh1) OR slh2)
+                  </span>
+                  <span className="shrink-0 rounded-full border border-[#C5D9E6] bg-[#EBF2F6] px-2.5 py-0.5 text-xs font-semibold text-[#1D4E6B]">
+                    Aggregating
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-[#52606D]">
+                  57 B outer shell + 169 B router_a with 59 B cross-input followers (~880 UTXOs per 100 KB TX),
+                  12 B cs_cds_tail hybrid spends, and 0-SigCheck HYB-AGG Q-Day escape.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
+                    59 B followers (~880 in/TX)
+                  </span>
+                  <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
+                    0-CS HYB-AGG escape
+                  </span>
+                </div>
+              </div>
+            </button>
           </div>
 
           {/* Address Format Selector (P2SH20 default in yellow, P2SH32 in green for privacy over convenience) */}
@@ -694,7 +738,7 @@ export function VaultSchemePicker({
                     </span>
                   )}
                   {!isAdvancedLockedOnMainnet &&
-                    (matchedAdvancedPreset || isMoreSetupsSelected) &&
+                    hasAdvancedActive &&
                     !advancedOpen && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-[#C5D9E6] bg-[#EBF2F6] px-2 py-0.5 text-[11px] font-semibold text-[#1D4E6B]">
                         <Check className="h-3 w-3 stroke-[3]" />

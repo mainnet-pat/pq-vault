@@ -131,6 +131,7 @@ const STANDARD_DISCOVERY_TARGETS: Array<{
   customLegs?: CustomLegInput[];
 }> = [
   { profile: "hybrid" },
+  { profile: "hybrid-v4" },
   {
     profile: "hybrid-escape",
     customLegs: [{ kind: "secp256k1" }, { kind: "lms-m32-h5" }, { kind: "slhdsa-128s" }],

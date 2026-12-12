@@ -19,6 +19,7 @@ import {
   buildBlankHybridEscapeBitauthTemplate,
   buildHybridBitauthTemplate,
   buildHybridEscapeBitauthTemplate,
+  buildV4RouterABitauthTemplate,
   buildVaultBitauthTemplate,
 } from "../vault/bitauth-template";
 import { decodeAddress } from "../bch/cashaddr";
@@ -63,6 +64,27 @@ import {
   HYBRID_VERIFIER_BODY_BYTES,
   HYBRID_VERIFIER_BODY_SHA256,
   type PqLegKind,
+  V4_A_ESCAPE_SCRIPTSIG_BYTES,
+  V4_A_HYBRID_AGG_SCRIPTSIG_BYTES,
+  V4_CS_CDS_TAIL_BYTES,
+  V4_CS_CDS_TAIL_SHA256,
+  V4_FOLLOWER_SCRIPTSIG_BYTES,
+  V4_HYBRID_CDS_PREFIX_BYTES,
+  V4_HYBRID_CDS_PREFIX_SHA256,
+  V4_ROUTER_A_BYTES,
+  V4_S16_FLUSH_BYTES,
+  V4_S16_FLUSH_SHA256,
+  V4_SHELL_BYTES,
+  V4_SHELL_PREFIX_HEX,
+  V4_SHELL_SUFFIX_HEX,
+  V4_TOK_IN_PREFIX_BYTES,
+  V4_TOK_IN_PREFIX_SHA256,
+  V4_TOK_OUT_PREFIX_BYTES,
+  V4_TOK_OUT_PREFIX_SHA256,
+  V4_TX_BUILDER_BYTES,
+  V4_TX_BUILDER_SHA256,
+  V4_VERIFIER_BODY_BYTES,
+  V4_VERIFIER_BODY_SHA256,
   type VaultSpec,
   buildHybridEscapeBuilder,
   buildHybridPrefix,
@@ -72,6 +94,14 @@ import {
   buildHybridVerifierBody,
   buildP2sh32ScriptSig,
   buildUniversalCompoundPubkey,
+  buildV4CsCdsTail,
+  buildV4HybridCdsPrefix,
+  buildV4RouterAForSpec,
+  buildV4S16Flush,
+  buildV4TokInPrefix,
+  buildV4TokOutPrefix,
+  buildV4TxBuilder,
+  buildV4VerifierBody,
   compileUniversalVault,
   computeUniversalEscapePkHash32,
   estimateComposition,
@@ -82,6 +112,7 @@ import {
   getCanonicalHybridVerifierBodyBytes,
   getCanonicalPqCdsBodyBytes,
 } from "../vault/composite-script";
+import { encodeScriptNum } from "../vault/opcodes";
 import {
   PQ_HD_COMPOSITE_FLAG,
   PQ_HD_HYBRID_LEGS,
@@ -2085,5 +2116,186 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
         expect(res.standardValid).toBe(true);
       }
     }
+  }, 60_000);
+
+  it("verifies v4.1 Profile A (router_a: (secp0 AND slh1) OR slh2) canonical SHA256 pins, Bitauth parity, Mode 1/2 aggregation, and tamper rejection on BCH_2026_05 VM", async () => {
+    // 1. Canonical SHA-256 verification for all 7 v4 modules
+    expect(buildV4CsCdsTail().toBytes().length).toBe(V4_CS_CDS_TAIL_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4CsCdsTail().toBytes()))).toBe(V4_CS_CDS_TAIL_SHA256);
+
+    expect(buildV4HybridCdsPrefix().toBytes().length).toBe(V4_HYBRID_CDS_PREFIX_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4HybridCdsPrefix().toBytes()))).toBe(V4_HYBRID_CDS_PREFIX_SHA256);
+
+    expect(buildV4VerifierBody().toBytes().length).toBe(V4_VERIFIER_BODY_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4VerifierBody().toBytes()))).toBe(V4_VERIFIER_BODY_SHA256);
+
+    expect(buildV4S16Flush().toBytes().length).toBe(V4_S16_FLUSH_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4S16Flush().toBytes()))).toBe(V4_S16_FLUSH_SHA256);
+
+    expect(buildV4TokInPrefix().toBytes().length).toBe(V4_TOK_IN_PREFIX_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4TokInPrefix().toBytes()))).toBe(V4_TOK_IN_PREFIX_SHA256);
+
+    expect(buildV4TokOutPrefix().toBytes().length).toBe(V4_TOK_OUT_PREFIX_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4TokOutPrefix().toBytes()))).toBe(V4_TOK_OUT_PREFIX_SHA256);
+
+    expect(buildV4TxBuilder().toBytes().length).toBe(V4_TX_BUILDER_BYTES);
+    expect(bytesToHex(sha256.hash(buildV4TxBuilder().toBytes()))).toBe(V4_TX_BUILDER_SHA256);
+
+    // 2. Hardened BIP-32 derivation on scheme 104' (secp0=0', slh1=1', slh2=2') + shell/router invariants
+    const rootSeed64 = deriveBip39Seed64FromMnemonic(
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "v4-router-a-suite"
+    );
+    const derived = deriveDeterministicVault({
+      rootSeed64,
+      index: 0,
+      network: "mainnet",
+      version: "hybrid-v4",
+      sourceMode: "pq-mnemonic",
+      quantumSafe: true,
+    });
+    expect(derived.record.derivationPath).toBe("m/20561'/145'/0'/104'/0'/0'");
+    expect(derived.record.migrationDerivationPath).toBe("m/20561'/145'/0'/104'/0'/0'/2'");
+    expect(derived.record.redeemScriptBytes).toBe(V4_SHELL_BYTES);
+    expect(derived.record.redeemScriptHex.startsWith(V4_SHELL_PREFIX_HEX)).toBe(true);
+    expect(derived.record.redeemScriptHex.endsWith(V4_SHELL_SUFFIX_HEX)).toBe(true);
+    expect(buildV4RouterAForSpec(derived.record.spec).length).toBe(V4_ROUTER_A_BYTES);
+
+    // Privacy: slh2 raw pubkey never leaks into public record or shareable Bitauth template
+    const slh2Leg = derived.legSecrets[2];
+    expect(!("external" in slh2Leg) && slh2Leg.kind === "slhdsa-128s").toBe(true);
+    if (!("external" in slh2Leg) && slh2Leg.kind === "slhdsa-128s") {
+      expect(JSON.stringify(derived.record)).not.toContain(bytesToHex(slh2Leg.pubkey32));
+    }
+
+    // 3. Bitauth IDE exact locking-script parity for both P2SH32 and sole-owner P2SH20
+    for (const lockingType of ["p2sh32", "p2sh20"] as const) {
+      const v = deriveDeterministicVault({
+        rootSeed64,
+        index: 0,
+        network: "mainnet",
+        version: "hybrid-v4",
+        lockingType,
+        sourceMode: "pq-mnemonic",
+        quantumSafe: true,
+      });
+      const tpl = buildV4RouterABitauthTemplate({
+        secp256k1Pubkey33Hex: v.record.spec.legs[0].pubkeyHex,
+        slhdsaPubkey32Hex: v.record.spec.legs[1].pubkeyHex,
+        escapePkHashHex: v.record.spec.escapePkHashHex,
+        lockingType,
+      });
+      expect(JSON.stringify(tpl)).not.toContain("\u2014");
+      const lockRes = walletTemplateToCompilerBch(tpl).generateBytecode({
+        scriptId: "prevout_a",
+        data: {},
+      });
+      expect(lockRes.success).toBe(true);
+      if (lockRes.success) {
+        expect(bytesToHex(lockRes.bytecode)).toBe(v.record.lockingScriptHex);
+      }
+    }
+
+    // 4. Aggregated 12-input Hybrid spend (Mode 1 cs_cds_tail: 1 leader 9,844 B + 11 followers @ 59 B)
+    const tokenDest = "bitcoincash:zqqxuuuszlw7rfq9f4ewyyykkxp084lsfyuzxg4h3k";
+    const cat = "33".repeat(32);
+    const makeUtxos = (count: number, hybridBranch: "hybrid" | "migration-escape") =>
+      Array.from({ length: count }, (_, idx) => ({
+        vaultId: derived.record.id,
+        txid: bytesToHex(detBytes(`v4-${hybridBranch}-${idx}`, 32)),
+        vout: idx % 4,
+        valueSat: idx === 0 ? 80_000n : 1_500n,
+        lockingScriptHex: derived.record.lockingScriptHex,
+        redeemScriptHex: derived.record.redeemScriptHex,
+        pubkey32Hex: derived.record.pubkey32Hex,
+        version: "hybrid-v4" as const,
+        spec: derived.record.spec,
+        legSecrets: derived.legSecrets,
+        usesCsCds: true,
+        expectedScriptSigBytes: derived.record.expectedScriptSigBytes,
+        fallbackScriptSigBytes: derived.record.fallbackScriptSigBytes,
+        inputFillerBytes: derived.record.inputFillerBytes,
+        fallbackFillerBytes: derived.record.fallbackFillerBytes,
+        hybridBranch,
+        ...(idx === 1 ? { token: { amount: "5000", category: cat } } : {}),
+      }));
+
+    const hybridAgg = buildAndSignVaultSpend({
+      utxos: makeUtxos(12, "hybrid"),
+      recipientAddress: tokenDest,
+      bchAmountSat: 0n,
+      sendMaxBch: true,
+      sweepAllTokens: true,
+      changeLockingScriptHex: derived.record.lockingScriptHex,
+      feeRateSatPerByte: 1.15,
+      prefix: "bitcoincash",
+    });
+    expect(hybridAgg.libauthVerification.standardValid).toBe(true);
+    expect(hybridAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V4_A_HYBRID_AGG_SCRIPTSIG_BYTES);
+    for (let k = 1; k < 12; k++) {
+      expect(hybridAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V4_FOLLOWER_SCRIPTSIG_BYTES);
+    }
+    expect(hybridAgg.sizeBytes).toBeLessThan(12_000);
+
+    // 5. Aggregated 12-input Q-Day Escape spend (Mode 2 tx_builder: 1 leader 10,000 B, 0 SigChecks + 11 followers @ 59 B)
+    const escapeAgg = buildAndSignVaultSpend({
+      utxos: makeUtxos(12, "migration-escape"),
+      recipientAddress: tokenDest,
+      bchAmountSat: 0n,
+      sendMaxBch: true,
+      sweepAllTokens: true,
+      changeLockingScriptHex: derived.record.lockingScriptHex,
+      feeRateSatPerByte: 1.15,
+      prefix: "bitcoincash",
+    });
+    expect(escapeAgg.libauthVerification.standardValid).toBe(true);
+    expect(escapeAgg.inputs[0].vmMetrics.signatureCheckCount).toBe(0);
+    expect(escapeAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V4_A_ESCAPE_SCRIPTSIG_BYTES);
+    for (let k = 1; k < 12; k++) {
+      expect(escapeAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V4_FOLLOWER_SCRIPTSIG_BYTES);
+    }
+
+    // 6. Adversarial tamper checks on Mode 2 escape TX
+    const decEsc = decodeTransactionBch(hexToBytes(escapeAgg.rawHex));
+    expect(typeof decEsc).not.toBe("string");
+    if (typeof decEsc !== "string") {
+      const srcOuts: Output[] = makeUtxos(12, "migration-escape").map((u) => ({
+        valueSatoshis: u.valueSat,
+        lockingBytecode: hexToBytes(u.lockingScriptHex),
+        ...(u.token ? { token: { amount: BigInt(u.token.amount), category: hexToBytes(u.token.category) } } : {}),
+      }));
+      // Follower pointing to another follower (index 2 -> 1) MUST FAIL
+      const badFollower = {
+        ...decEsc,
+        inputs: decEsc.inputs.map((inp, idx) =>
+          idx === 2
+            ? { ...inp, unlockingBytecode: buildP2sh32ScriptSig([encodeScriptNum(1)], hexToBytes(derived.record.redeemScriptHex)) }
+            : inp
+        ),
+      };
+      expect(evaluateInputWithLibauth(badFollower, srcOuts, 2).consensusValid).toBe(false);
+
+      // Dual-leader under tx_builder (<64B guard) MUST FAIL
+      const dualLeader = {
+        ...decEsc,
+        inputs: decEsc.inputs.map((inp, idx) =>
+          idx === 1 ? { ...inp, unlockingBytecode: decEsc.inputs[0].unlockingBytecode } : inp
+        ),
+      };
+      expect(evaluateInputWithLibauth(dualLeader, srcOuts, 0).consensusValid).toBe(false);
+
+      // Replaying leader scriptSig onto outpoint #1 MUST FAIL (37B outpoint pin!)
+      expect(evaluateInputWithLibauth(dualLeader, srcOuts, 1).consensusValid).toBe(false);
+    }
+
+    // 7. Backup v3 round-trip
+    const enc = await encryptVaultBackup({
+      record: derived.record,
+      legSecrets: derived.legSecrets,
+      backupPassphrase: "v4-router-a-backup-pass-2026!",
+    });
+    const dec = await decryptVaultBackup(enc, "v4-router-a-backup-pass-2026!");
+    expect(dec.spec.profile).toBe("hybrid-v4");
+    expect(dec.legSecrets).toHaveLength(3);
   }, 60_000);
 });
