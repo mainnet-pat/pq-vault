@@ -133,6 +133,8 @@ const VALID_NETWORKS = new Set<BchNetworkId>(["mainnet", "chipnet"]);
 const VALID_PROFILES = new Set<VaultProfileId>([
   "hybrid",
   "hybrid-v4",
+  "hybrid-v4-b",
+  "pure-v4-c",
   "hybrid-escape",
   "v2-cashtokens",
   "shrincs-dual",

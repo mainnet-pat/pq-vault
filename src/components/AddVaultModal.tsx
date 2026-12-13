@@ -22,7 +22,13 @@ export function isSchemeCreationAllowed(
   network: BchNetworkId,
   profile: VaultProfileId
 ): boolean {
-  return network !== "mainnet" || profile === "hybrid" || profile === "hybrid-v4";
+  return (
+    network !== "mainnet" ||
+    profile === "hybrid" ||
+    profile === "hybrid-v4" ||
+    profile === "hybrid-v4-b" ||
+    profile === "pure-v4-c"
+  );
 }
 
 export function AddVaultModal({

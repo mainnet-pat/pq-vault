@@ -201,7 +201,8 @@ export function WithdrawTab({
   const [hybridBranch, setHybridBranch] = useState<"hybrid" | "migration-escape">("hybrid");
   const [shrincsBranch, setShrincsBranch] = useState<"fast-lms" | "fallback-slhdsa">("fast-lms");
   const isUniversalDual = isUniversalHybridEscapeProfile(vault.version);
-  const isHybridEscape = isUniversalDual && hybridBranch === "migration-escape";
+  const supportsV4DualMode = isUniversalDual || vault.version === "pure-v4-c";
+  const isHybridEscape = supportsV4DualMode && hybridBranch === "migration-escape";
 
   const pq1ShortLabel = (() => {
     const k = vault.spec.legs[1]?.kind;
@@ -578,7 +579,10 @@ export function WithdrawTab({
   }, [selectedTokensSummary]);
 
   // Estimate whether selected UTXOs exceed BCH's 100 KB single-TX limit and preview multi-TX batch plan
-  const isV4Aggregating = vault.version === "hybrid-v4";
+  const isV4Aggregating =
+    vault.version === "hybrid-v4" ||
+    vault.version === "hybrid-v4-b" ||
+    vault.version === "pure-v4-c";
   const estimatedSelectedTxBytes = useMemo(() => {
     if (selectedUtxos.length === 0) return 0;
     const inputsWireBytes = isV4Aggregating
@@ -620,7 +624,7 @@ export function WithdrawTab({
           version: vault.version,
           expectedScriptSigBytes: vault.expectedScriptSigBytes,
           fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
-          hybridBranch: isUniversalDual ? hybridBranch : undefined,
+          hybridBranch: supportsV4DualMode ? hybridBranch : undefined,
           shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
           token: u.token_data,
         })),
@@ -653,6 +657,7 @@ export function WithdrawTab({
     vault.expectedScriptSigBytes,
     vault.fallbackScriptSigBytes,
     isUniversalDual,
+    supportsV4DualMode,
     hybridBranch,
     shrincsBranch,
     opReturn,
@@ -1193,7 +1198,7 @@ export function WithdrawTab({
           redeemScriptHex: vault.redeemScriptHex,
           pubkey32Hex: vault.pubkey32Hex,
           version: vault.version,
-          hybridBranch: isUniversalDual ? hybridBranch : undefined,
+          hybridBranch: supportsV4DualMode ? hybridBranch : undefined,
           shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
           lmsStartQByLeg,
           token: u.token_data,
@@ -1605,7 +1610,7 @@ export function WithdrawTab({
             redeemScriptHex: vault.redeemScriptHex,
             pubkey32Hex: vault.pubkey32Hex,
             version: vault.version,
-            hybridBranch: isUniversalDual ? hybridBranch : undefined,
+            hybridBranch: supportsV4DualMode ? hybridBranch : undefined,
             shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
             lmsStartQByLeg: reservedStartQByLeg,
             token: u.token_data,
@@ -1735,7 +1740,7 @@ export function WithdrawTab({
           redeemScriptHex: vault.redeemScriptHex,
           pubkey32Hex: vault.pubkey32Hex,
           version: vault.version,
-          hybridBranch: isUniversalDual ? hybridBranch : undefined,
+          hybridBranch: supportsV4DualMode ? hybridBranch : undefined,
           shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
           lmsStartQByLeg: reservedStartQByLeg,
           token: u.token_data,
@@ -2947,12 +2952,18 @@ export function WithdrawTab({
 
           <div className="mt-4 space-y-4">
             {/* Spending Path (Q-Day Escape / SHRINCS) */}
-            {isUniversalDual && (
+            {supportsV4DualMode && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#17202A]">Spending Path</span>
                   <span className="font-mono text-[11px] text-[#52606D]">
-                    {isHybridEscape ? `Pure ${pq2ShortLabel} · 0 SigChecks` : `Schnorr + ${pq1ShortLabel}`}
+                    {isHybridEscape
+                      ? `Pure ${pq2ShortLabel} · 0 SigChecks`
+                      : vault.version === "hybrid-v4-b"
+                        ? "Classical Schnorr (315 B)"
+                        : vault.version === "pure-v4-c"
+                          ? "Ephemeral cs_cds_tail (~880 in/TX)"
+                        : `Schnorr + ${pq1ShortLabel}`}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -2970,7 +2981,11 @@ export function WithdrawTab({
                   >
                     <span className="inline-flex items-center gap-1.5 font-semibold">
                       <ShieldCheck className="h-3.5 w-3.5 text-[#1B6B4F]" />
-                      Standard Hybrid
+                      {vault.version === "hybrid-v4-b"
+                        ? "Classical Schnorr"
+                        : vault.version === "pure-v4-c"
+                          ? "Ephemeral cs_cds_tail"
+                          : "Standard Hybrid"}
                     </span>
                     <span className="font-mono text-[11px] text-[#1B6B4F]">Default</span>
                   </button>
@@ -2994,7 +3009,7 @@ export function WithdrawTab({
                   >
                     <span className="inline-flex items-center gap-1.5 font-semibold">
                       <Zap className="h-3.5 w-3.5 text-[#8F4F0A]" />
-                      Q-Day Escape
+                      {vault.version === "pure-v4-c" ? "Zero-OP_CHECKSIG" : "Q-Day Escape"}
                     </span>
                     <span className="font-mono text-[11px] text-[#8F4F0A]">Pure {pq2ShortLabel}</span>
                   </button>

@@ -1915,6 +1915,564 @@ export function buildV4RouterABitauthTemplate(params: {
 }
 
 /**
+ * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v4.1 Profile B
+ * (`router_b`: `Schnorr OR slh`, 57 B shell + 153 B router + 315 B classical leader +
+ * 59 B followers + Mode 2 `tx_builder` `'HYB-AGG\x01'` escape).
+ */
+export function buildV4RouterBBitauthTemplate(params: {
+  secp256k1Pubkey33Hex?: string;
+  secpPkHashHex?: string;
+  escapePkHashHex?: string;
+  escapeSlhdsaPubkey32Hex?: string;
+  lockingType?: "p2sh32" | "p2sh20";
+  label?: string;
+}): BitauthWalletTemplate {
+  const lockingType = params.lockingType ?? "p2sh32";
+  let secpPkHex: string | undefined;
+  let secpPkHashHex: string;
+  if (params.secp256k1Pubkey33Hex) {
+    const raw = hexToBytes(params.secp256k1Pubkey33Hex.trim().replace(/^0x/i, ""));
+    if (raw.length !== 33) throw new Error(`Expected 33-byte secp256k1 pubkey, got ${raw.length} B`);
+    secpPkHex = bytesToHex(raw);
+    secpPkHashHex = "";
+  } else if (params.secpPkHashHex) {
+    const h = hexToBytes(params.secpPkHashHex.trim().replace(/^0x/i, ""));
+    if (h.length !== 32) throw new Error(`Expected 32-byte secpPkHashHex, got ${h.length} B`);
+    secpPkHashHex = bytesToHex(h);
+  } else {
+    throw new Error("Provide either secp256k1Pubkey33Hex or secpPkHashHex for Profile B template");
+  }
+
+  let escPkHex: string | undefined;
+  let escPkHashHex: string;
+  if (params.escapeSlhdsaPubkey32Hex) {
+    const raw = hexToBytes(params.escapeSlhdsaPubkey32Hex.trim().replace(/^0x/i, ""));
+    escPkHex = bytesToHex(raw);
+    escPkHashHex = bytesToHex(computeUniversalEscapePkHash32("slhdsa-128s", raw));
+  } else if (params.escapePkHashHex) {
+    const h = hexToBytes(params.escapePkHashHex.trim().replace(/^0x/i, ""));
+    if (h.length !== 32) throw new Error(`Expected 32-byte escapePkHashHex, got ${h.length} B`);
+    escPkHashHex = bytesToHex(h);
+  } else {
+    escPkHashHex = bytesToHex(sha256.hash(new Uint8Array(32)));
+  }
+
+  return {
+    $schema: "https://libauth.org/schemas/wallet-template-v0.schema.json",
+    name: params.label
+      ? `PQVault v4 Router B · ${params.label}`
+      : "Universal Post-Quantum Vault v4 (Profile B: Schnorr OR SLH-DSA-128s)",
+    description:
+      `Universal 3-Layer Post-Quantum Vault v4 Profile B (Schnorr OR slh) ${lockingType.toUpperCase()} shell (57B) + router_b (153B) + 315B classical leader + 59B followers + tx_builder (316B)`,
+    entities: {},
+    scenarios: {
+      debug_b_classical: {
+        name: "Debug Stub (Profile B: Classical Leader)",
+        description: "Profile B Classical Schnorr leader (315B unlock / 358B wire w/ <-1>)",
+      },
+      debug_b_escape_agg: {
+        name: "Debug Stub (Profile B: Escape Leader)",
+        description: "Profile B Pure-PQ Escape leader (tx_builder, zero OP_CHECKSIG)",
+      },
+      debug_b_follower: {
+        name: "Debug Stub (Profile B: Follower)",
+        description: "Profile B Aggregated follower (59B unlock / 100B wire)",
+      },
+    },
+    scripts: {
+      prevout_b: {
+        lockingType,
+        name: "Layer 1: prevout_b - Profile B Shell (57B)",
+        script: [
+          "OP_DEPTH OP_1SUB OP_IF",
+          "  OP_DUP OP_SHA256 param_router_b_hash OP_EQUALVERIFY",
+          "  <6> OP_DEFINE <6> OP_INVOKE",
+          "OP_ELSE",
+          "  OP_DUP OP_UTXOBYTECODE OP_INPUTINDEX OP_UTXOBYTECODE OP_EQUALVERIFY",
+          "  OP_INPUTBYTECODE <1> OP_SPLIT OP_DROP <0x4f> OP_EQUAL",
+          "OP_ENDIF",
+        ].join("\n"),
+      },
+      router_b: {
+        name: "Layer 2: Profile B Router - Schnorr OR PQ Escape (153B, Fn <6>)",
+        script: [
+          "OP_DUP OP_SIZE OP_EQUALVERIFY OP_IF",
+          "  OP_DUP OP_HASH256 param_secp_pk_hash OP_EQUALVERIFY",
+          "  OP_OVER OP_SIZE OP_1SUB OP_SPLIT OP_NIP OP_TOALTSTACK",
+          "  OP_CHECKSIGVERIFY",
+          "  OP_FROMALTSTACK <0xdf> OP_AND <0x41> OP_EQUAL OP_IF",
+          "    <-1> OP_EQUALVERIFY",
+          "  OP_ENDIF",
+          "OP_ELSE",
+          "  OP_DUP OP_SHA256 param_esc_cds_hash OP_EQUALVERIFY",
+          "  <1> OP_DEFINE",
+          "  OP_DUP OP_HASH256 param_esc_pk_hash OP_EQUALVERIFY",
+          "  OP_ROT OP_DUP <2> OP_DEFINE",
+          "  OP_INPUTINDEX OP_OUTPOINTTXHASH OP_CAT",
+          "  OP_INPUTINDEX OP_OUTPOINTINDEX <5> OP_NUM2BIN OP_CAT",
+          "  OP_SWAP <1> OP_INVOKE OP_VERIFY",
+          "  <2> OP_INVOKE",
+          "OP_ENDIF",
+          "<1>",
+        ].join("\n"),
+      },
+      spend_script_tx_builder_agg: {
+        name: "Layer 3: Zero-OP_CHECKSIG Aggregating spend_script ('HYB-AGG\\x01')",
+        script: [
+          "filler_check",
+          "<-1> OP_EQUALVERIFY",
+          "<0x01>",
+          "tx_builder",
+          "</* hyb_agg_digest (32B) */> OP_EQUALVERIFY",
+        ].join("\n"),
+      },
+      input_b_classical: {
+        passes: ["debug_b_classical"],
+        name: "Unlock (Profile B): Classical Schnorr Leader (315B)",
+        unlocks: "prevout_b",
+        script: [
+          "<-1>",
+          "</* secp_sig_ht (65B BCH Schnorr || ht; scriptCode = router_b) */>",
+          "param_secp_pk",
+          "<1>",
+          "<router_b>",
+        ].join("\n"),
+      },
+      input_b_escape_agg: {
+        passes: ["debug_b_escape_agg"],
+        name: "Unlock (Profile B): Escape Aggregating Leader (tx_builder)",
+        unlocks: "prevout_b",
+        script: [
+          "<-1>",
+          "filler_push",
+          "<spend_script_tx_builder_agg>",
+          "</* esc_sig (7,856B) */>",
+          "param_esc_pq_pk",
+          "<plugin_esc_pq_cds_body>",
+          "<0>",
+          "<router_b>",
+        ].join("\n"),
+      },
+      input_b_follower: {
+        passes: ["debug_b_follower"],
+        name: "Unlock (Profile B): Aggregated Follower (59B)",
+        unlocks: "prevout_b",
+        script: "<0> // leader_idx",
+      },
+      param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<912>" },
+      filler_check: {
+        name: "Spend-Time Helper: Filler Check",
+        script: "<0> param_filler_size OP_NUM2BIN OP_EQUALVERIFY",
+      },
+      filler_push: {
+        name: "Spend-Time Helper: Filler Push",
+        script: "<$(<0> param_filler_size OP_NUM2BIN)>",
+      },
+      param_secp_pk: {
+        name: "Param: Classical secp256k1 Public Key (33B)",
+        script: secpPkHex ? `<0x${secpPkHex}>` : "</* REDACTED secp_pk */>",
+      },
+      param_secp_pk_hash: {
+        name: "Param: Classical secp256k1 Public Key Hash",
+        script: secpPkHex ? "<$(param_secp_pk OP_HASH256)>" : `<0x${secpPkHashHex}>`,
+      },
+      param_esc_pq_pk: {
+        name: "Param: Escape PQ Public Key (32B)",
+        script: escPkHex ? `<0x${escPkHex}>` : "</* REDACTED esc slh pubkey */>",
+      },
+      param_esc_pk_hash: {
+        name: "Param: Escape Public Key Hash",
+        script: escPkHex ? "<$(param_esc_pq_pk OP_HASH256)>" : `<0x${escPkHashHex}>`,
+      },
+      param_esc_cds_hash: {
+        name: "Param: Escape PQ CDS Verifier SHA256",
+        script: "<$(<plugin_esc_pq_cds_body> OP_SHA256)>",
+      },
+      param_router_b_hash: {
+        name: "Param: router_b SHA256",
+        script: "<$(<router_b> OP_SHA256)>",
+      },
+      plugin_esc_pq_cds_body: { name: "Plug-in: Escape PQ CDS Body", script: "slhdsa_cds_body" },
+      s16_flush: {
+        name: "SHA256-S16: Fn <3> Block Flush (11B)",
+        script: "<1014> OP_SPLIT OP_SWAP <0x00> OP_CAT OP_SHA256 OP_SWAP OP_CAT",
+      },
+      tok_in_prefix: {
+        name: "SHA256-S16: Fn <4> Token Prevout Prefix (32B)",
+        script: [
+          "<0x00> OP_CAT <33> OP_SPLIT OP_DROP",
+          "OP_OVER OP_UTXOVALUE <8> OP_NUM2BIN <0x01> OP_CAT",
+          "<2> OP_PICK OP_UTXOTOKENAMOUNT <8> OP_NUM2BIN OP_CAT",
+          "OP_SWAP OP_CAT",
+          "OP_OVER OP_UTXOTOKENCOMMITMENT OP_SHA256 OP_CAT",
+          "OP_FROMALTSTACK OP_FROMALTSTACK <73> OP_ADD OP_TOALTSTACK OP_TOALTSTACK",
+        ].join("\n"),
+      },
+      tok_out_prefix: {
+        name: "SHA256-S16: Fn <5> Token Output Prefix (30B)",
+        script: [
+          "<0x00> OP_CAT <33> OP_SPLIT OP_DROP",
+          "OP_OVER OP_OUTPUTVALUE <8> OP_NUM2BIN <0x01> OP_CAT",
+          "<2> OP_PICK OP_OUTPUTTOKENAMOUNT <8> OP_NUM2BIN OP_CAT",
+          "OP_SWAP OP_CAT",
+          "OP_OVER OP_OUTPUTTOKENCOMMITMENT OP_SHA256 OP_CAT",
+          "OP_FROMALTSTACK <73> OP_ADD OP_TOALTSTACK",
+        ].join("\n"),
+      },
+      tx_builder: {
+        name: "Module: Zero-OP_CHECKSIG Full-TX Builder (316B, 'HYB-AGG\\x01')",
+        script: [
+          "<s16_flush> <3> OP_DEFINE",
+          "<tok_in_prefix> <4> OP_DEFINE",
+          "<tok_out_prefix> <5> OP_DEFINE",
+          "OP_DUP <0xfe> OP_AND <0x00> OP_EQUALVERIFY",
+          "OP_DUP OP_IF",
+          "  OP_INPUTINDEX OP_UTXOBYTECODE OP_DUP OP_SHA256",
+          "OP_ELSE",
+          "  <0x6a> <0>",
+          "OP_ENDIF",
+          "OP_TXINPUTCOUNT <41> OP_MUL OP_TOALTSTACK",
+          "<1> <32> OP_NUM2BIN OP_TOALTSTACK",
+          "<2> <32> OP_NUM2BIN",
+          "OP_TXINPUTCOUNT",
+          "OP_BEGIN",
+          "  OP_1SUB",
+          "  OP_DUP OP_OUTPOINTTXHASH",
+          "  OP_OVER OP_OUTPOINTINDEX <5> OP_NUM2BIN OP_CAT",
+          "  OP_OVER OP_INPUTSEQUENCENUMBER <5> OP_NUM2BIN OP_CAT",
+          "  OP_FROMALTSTACK OP_SWAP OP_CAT",
+          "  OP_SIZE <1014> OP_GREATERTHAN OP_IF <3> OP_INVOKE OP_ENDIF",
+          "  OP_TOALTSTACK",
+          "  OP_DUP OP_UTXOTOKENCATEGORY OP_SIZE OP_IF",
+          "    <4> OP_INVOKE",
+          "  OP_ELSE",
+          "    OP_DROP OP_DUP OP_UTXOVALUE <9> OP_NUM2BIN",
+          "  OP_ENDIF",
+          "  OP_OVER OP_UTXOBYTECODE",
+          "  OP_DUP <6> OP_PICK OP_EQUAL OP_IF",
+          "    OP_DROP",
+          "    OP_OVER OP_INPUTINDEX OP_NUMNOTEQUAL OP_IF",
+          "      OP_OVER OP_INPUTBYTECODE OP_SIZE OP_NIP <64> OP_LESSTHAN OP_VERIFY",
+          "    OP_ENDIF",
+          "    <3> OP_PICK",
+          "  OP_ELSE",
+          "    OP_SHA256",
+          "  OP_ENDIF",
+          "  OP_CAT",
+          "  OP_ROT OP_SWAP OP_CAT",
+          "  OP_SIZE <1014> OP_GREATERTHAN OP_IF <3> OP_INVOKE OP_ENDIF",
+          "  OP_SWAP OP_IFDUP OP_NOT",
+          "OP_UNTIL",
+          "OP_NIP OP_NIP",
+          "OP_FROMALTSTACK",
+          "OP_TXINPUTCOUNT <42> OP_MUL <8> OP_NUM2BIN OP_CAT <0x01> OP_CAT OP_SHA256",
+          "OP_SWAP",
+          "OP_FROMALTSTACK <8> OP_NUM2BIN OP_CAT <0x01> OP_CAT OP_SHA256",
+          "OP_CAT",
+          "OP_TXOUTPUTCOUNT <41> OP_MUL OP_TOALTSTACK",
+          "<3> <32> OP_NUM2BIN",
+          "OP_TXOUTPUTCOUNT",
+          "OP_BEGIN",
+          "  OP_1SUB",
+          "  OP_DUP OP_OUTPUTTOKENCATEGORY OP_SIZE OP_IF",
+          "    <5> OP_INVOKE",
+          "  OP_ELSE",
+          "    OP_DROP OP_DUP OP_OUTPUTVALUE <9> OP_NUM2BIN",
+          "  OP_ENDIF",
+          "  OP_OVER OP_OUTPUTBYTECODE OP_SHA256 OP_CAT",
+          "  OP_ROT OP_SWAP OP_CAT",
+          "  OP_SIZE <1014> OP_GREATERTHAN OP_IF <3> OP_INVOKE OP_ENDIF",
+          "  OP_SWAP OP_IFDUP OP_NOT",
+          "OP_UNTIL",
+          "OP_FROMALTSTACK <8> OP_NUM2BIN OP_CAT <0x01> OP_CAT OP_SHA256",
+          "OP_CAT OP_SWAP",
+          "<0x4859422d41474701> OP_SWAP OP_CAT",
+          "OP_TXVERSION <5> OP_NUM2BIN OP_CAT",
+          "OP_TXLOCKTIME <5> OP_NUM2BIN OP_CAT",
+          "OP_INPUTINDEX <4> OP_NUM2BIN OP_CAT",
+          "OP_TXINPUTCOUNT <4> OP_NUM2BIN OP_CAT",
+          "OP_TXOUTPUTCOUNT <4> OP_NUM2BIN OP_CAT",
+          "OP_INPUTINDEX OP_OUTPOINTTXHASH OP_CAT",
+          "OP_INPUTINDEX OP_OUTPOINTINDEX <5> OP_NUM2BIN OP_CAT",
+          "OP_SWAP OP_CAT OP_SHA256",
+        ].join("\n"),
+      },
+      slhdsa_cds_body: { name: "SLH-DSA: CheckDataSig Body (613B)", script: HYBRID_SLHDSA_CDS_BODY_ASM },
+      slhdsa_init: { name: "SLH-DSA: Function Table Initializer (294B)", script: HYBRID_SLHDSA_INIT_ASM },
+      slhdsa_cds_core: { name: "SLH-DSA: CheckDataSig Core (319B)", script: HYBRID_SLHDSA_CDS_CORE_ASM },
+      wots_step_suffix: { name: "SLH-DSA: WOTS+ Chain Step Suffix (7B)", script: PQCASH_V2_WOTS_STEP_SUFFIX_ASM },
+      fn_merkle: { name: "SLH-DSA: Fn 0x534c4810 Merkle Auth Path (66B)", script: PQCASH_V2_FN_MERKLE_ASM },
+      fn_wots_pk: { name: "SLH-DSA: Fn 0x534c4811 wots_pkFromSig (143B)", script: PQCASH_V2_FN_WOTS_PK_ASM },
+    },
+    supported: ["BCH_2026_05"],
+  };
+}
+
+/**
+ * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v4.1 Profile C
+ * (`router_c`: Single-Leg `Pure PQ` SLH-DSA-128s, 57 B shell + 89 B router + 59 B followers +
+ * Mode 1 ephemeral `cs_cds_tail` / Mode 2 `tx_builder` `'HYB-AGG\x01'`).
+ */
+export function buildV4RouterCBitauthTemplate(params: {
+  slhdsaPubkey32Hex: string;
+  lockingType?: "p2sh32" | "p2sh20";
+  label?: string;
+}): BitauthWalletTemplate {
+  const lockingType = params.lockingType ?? "p2sh32";
+  const pkBytes = hexToBytes(params.slhdsaPubkey32Hex.trim().replace(/^0x/i, ""));
+  if (pkBytes.length !== 32) {
+    throw new Error(`Expected 32-byte SLH-DSA-128s pubkey, got ${pkBytes.length} B`);
+  }
+  const pkHex = bytesToHex(pkBytes);
+
+  return {
+    $schema: "https://libauth.org/schemas/wallet-template-v0.schema.json",
+    name: params.label
+      ? `PQVault v4 Router C · ${params.label}`
+      : "Universal Post-Quantum Vault v4 (Profile C: Pure SLH-DSA-SHA2-128s)",
+    description:
+      `Universal 3-Layer Post-Quantum Vault v4 Profile C (Pure SLH-DSA-128s, zero secp256k1 keys at rest) ${lockingType.toUpperCase()} shell (57B) + router_c (89B) + 59B followers + ephemeral cs_cds_tail (12B) / tx_builder (316B)`,
+    entities: {},
+    scenarios: {
+      debug_c_cs_cds_agg: {
+        name: "Debug Stub (Profile C: Pure-PQ Leader)",
+        description: "Profile C Pure-PQ leader (ephemeral cs_cds_tail, ~880+ inputs/TX)",
+      },
+      debug_c_tx_builder_agg: {
+        name: "Debug Stub (Profile C: Pure-PQ 0-CS Leader)",
+        description: "Profile C Pure-PQ leader (tx_builder, zero OP_CHECKSIG)",
+      },
+      debug_c_follower: {
+        name: "Debug Stub (Profile C: Follower)",
+        description: "Profile C Aggregated follower (59B unlock / 100B wire)",
+      },
+    },
+    scripts: {
+      prevout_c: {
+        lockingType,
+        name: "Layer 1: prevout_c - Profile C Shell (57B)",
+        script: [
+          "OP_DEPTH OP_1SUB OP_IF",
+          "  OP_DUP OP_SHA256 param_router_c_hash OP_EQUALVERIFY",
+          "  <6> OP_DEFINE <6> OP_INVOKE",
+          "OP_ELSE",
+          "  OP_DUP OP_UTXOBYTECODE OP_INPUTINDEX OP_UTXOBYTECODE OP_EQUALVERIFY",
+          "  OP_INPUTBYTECODE <1> OP_SPLIT OP_DROP <0x4f> OP_EQUAL",
+          "OP_ENDIF",
+        ].join("\n"),
+      },
+      router_c: {
+        name: "Layer 2: Profile C Router - Single-Leg Pure PQ (89B, Fn <6>)",
+        script: [
+          "OP_DUP OP_SHA256 param_pq_cds_hash OP_EQUALVERIFY",
+          "<1> OP_DEFINE",
+          "OP_SWAP OP_DUP <2> OP_DEFINE",
+          "OP_INPUTINDEX OP_OUTPOINTTXHASH OP_CAT",
+          "OP_INPUTINDEX OP_OUTPOINTINDEX <5> OP_NUM2BIN OP_CAT",
+          "param_pq_pk",
+          "<1> OP_INVOKE OP_VERIFY",
+          "<2> OP_INVOKE",
+          "<1>",
+        ].join("\n"),
+      },
+      cs_cds_tail: {
+        name: "Layer 3: cs_cds_tail (12B, Fn <7>)",
+        script: [
+          "<3> OP_PICK OP_SIZE <64> OP_NUMEQUALVERIFY",
+          "<2> OP_ROLL OP_CAT",
+          "OP_OVER OP_CHECKSIGVERIFY",
+          "OP_CHECKDATASIGVERIFY",
+        ].join("\n"),
+      },
+      spend_script_cs_cds_agg: {
+        name: "Layer 3: Aggregating Ephemeral cs_cds_tail spend_script",
+        script: [
+          "filler_check",
+          "</* mid (32B) */>",
+          "<0x61>",
+          "</* fresh ephemeral secp256k1 pubkey P_eph (33B) */>",
+          "<cs_cds_tail> <7> OP_DEFINE <7> OP_INVOKE",
+          "<-1> OP_EQUALVERIFY",
+        ].join("\n"),
+      },
+      spend_script_tx_builder_agg: {
+        name: "Layer 3: Zero-OP_CHECKSIG Aggregating spend_script ('HYB-AGG\\x01')",
+        script: [
+          "filler_check",
+          "<-1> OP_EQUALVERIFY",
+          "<0x01>",
+          "tx_builder",
+          "</* hyb_agg_digest (32B) */> OP_EQUALVERIFY",
+        ].join("\n"),
+      },
+      input_c_cs_cds_agg: {
+        passes: ["debug_c_cs_cds_agg"],
+        name: "Unlock (Profile C): Pure-PQ Leader (ephemeral cs_cds_tail)",
+        unlocks: "prevout_c",
+        script: [
+          "<-1>",
+          "</* secp_tx_sig (64B ephemeral Schnorr) */>",
+          "filler_push",
+          "<spend_script_cs_cds_agg>",
+          "</* pq_sig (7,856B) */>",
+          "<plugin_main_pq_cds_body>",
+          "<router_c>",
+        ].join("\n"),
+      },
+      input_c_tx_builder_agg: {
+        passes: ["debug_c_tx_builder_agg"],
+        name: "Unlock (Profile C): Pure-PQ Leader (tx_builder, 0 OP_CHECKSIG)",
+        unlocks: "prevout_c",
+        script: [
+          "<-1>",
+          "filler_push",
+          "<spend_script_tx_builder_agg>",
+          "</* pq_sig (7,856B) */>",
+          "<plugin_main_pq_cds_body>",
+          "<router_c>",
+        ].join("\n"),
+      },
+      input_c_follower: {
+        passes: ["debug_c_follower"],
+        name: "Unlock (Profile C): Aggregated Follower (59B)",
+        unlocks: "prevout_c",
+        script: "<0> // leader_idx",
+      },
+      param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<800>" },
+      filler_check: {
+        name: "Spend-Time Helper: Filler Check",
+        script: "<0> param_filler_size OP_NUM2BIN OP_EQUALVERIFY",
+      },
+      filler_push: {
+        name: "Spend-Time Helper: Filler Push",
+        script: "<$(<0> param_filler_size OP_NUM2BIN)>",
+      },
+      param_pq_pk: { name: "Param: Pure-PQ Public Key (32B)", script: `<0x${pkHex}>` },
+      param_pq_cds_hash: {
+        name: "Param: Pure-PQ CDS Verifier SHA256",
+        script: "<$(<plugin_main_pq_cds_body> OP_SHA256)>",
+      },
+      param_router_c_hash: {
+        name: "Param: router_c SHA256",
+        script: "<$(<router_c> OP_SHA256)>",
+      },
+      plugin_main_pq_cds_body: { name: "Plug-in: Main PQ CDS Body", script: "slhdsa_cds_body" },
+      s16_flush: {
+        name: "SHA256-S16: Fn <3> Block Flush (11B)",
+        script: "<1014> OP_SPLIT OP_SWAP <0x00> OP_CAT OP_SHA256 OP_SWAP OP_CAT",
+      },
+      tok_in_prefix: {
+        name: "SHA256-S16: Fn <4> Token Prevout Prefix (32B)",
+        script: [
+          "<0x00> OP_CAT <33> OP_SPLIT OP_DROP",
+          "OP_OVER OP_UTXOVALUE <8> OP_NUM2BIN <0x01> OP_CAT",
+          "<2> OP_PICK OP_UTXOTOKENAMOUNT <8> OP_NUM2BIN OP_CAT",
+          "OP_SWAP OP_CAT",
+          "OP_OVER OP_UTXOTOKENCOMMITMENT OP_SHA256 OP_CAT",
+          "OP_FROMALTSTACK OP_FROMALTSTACK <73> OP_ADD OP_TOALTSTACK OP_TOALTSTACK",
+        ].join("\n"),
+      },
+      tok_out_prefix: {
+        name: "SHA256-S16: Fn <5> Token Output Prefix (30B)",
+        script: [
+          "<0x00> OP_CAT <33> OP_SPLIT OP_DROP",
+          "OP_OVER OP_OUTPUTVALUE <8> OP_NUM2BIN <0x01> OP_CAT",
+          "<2> OP_PICK OP_OUTPUTTOKENAMOUNT <8> OP_NUM2BIN OP_CAT",
+          "OP_SWAP OP_CAT",
+          "OP_OVER OP_OUTPUTTOKENCOMMITMENT OP_SHA256 OP_CAT",
+          "OP_FROMALTSTACK <73> OP_ADD OP_TOALTSTACK",
+        ].join("\n"),
+      },
+      tx_builder: {
+        name: "Module: Zero-OP_CHECKSIG Full-TX Builder (316B, 'HYB-AGG\\x01')",
+        script: [
+          "<s16_flush> <3> OP_DEFINE",
+          "<tok_in_prefix> <4> OP_DEFINE",
+          "<tok_out_prefix> <5> OP_DEFINE",
+          "OP_DUP <0xfe> OP_AND <0x00> OP_EQUALVERIFY",
+          "OP_DUP OP_IF",
+          "  OP_INPUTINDEX OP_UTXOBYTECODE OP_DUP OP_SHA256",
+          "OP_ELSE",
+          "  <0x6a> <0>",
+          "OP_ENDIF",
+          "OP_TXINPUTCOUNT <41> OP_MUL OP_TOALTSTACK",
+          "<1> <32> OP_NUM2BIN OP_TOALTSTACK",
+          "<2> <32> OP_NUM2BIN",
+          "OP_TXINPUTCOUNT",
+          "OP_BEGIN",
+          "  OP_1SUB",
+          "  OP_DUP OP_OUTPOINTTXHASH",
+          "  OP_OVER OP_OUTPOINTINDEX <5> OP_NUM2BIN OP_CAT",
+          "  OP_OVER OP_INPUTSEQUENCENUMBER <5> OP_NUM2BIN OP_CAT",
+          "  OP_FROMALTSTACK OP_SWAP OP_CAT",
+          "  OP_SIZE <1014> OP_GREATERTHAN OP_IF <3> OP_INVOKE OP_ENDIF",
+          "  OP_TOALTSTACK",
+          "  OP_DUP OP_UTXOTOKENCATEGORY OP_SIZE OP_IF",
+          "    <4> OP_INVOKE",
+          "  OP_ELSE",
+          "    OP_DROP OP_DUP OP_UTXOVALUE <9> OP_NUM2BIN",
+          "  OP_ENDIF",
+          "  OP_OVER OP_UTXOBYTECODE",
+          "  OP_DUP <6> OP_PICK OP_EQUAL OP_IF",
+          "    OP_DROP",
+          "    OP_OVER OP_INPUTINDEX OP_NUMNOTEQUAL OP_IF",
+          "      OP_OVER OP_INPUTBYTECODE OP_SIZE OP_NIP <64> OP_LESSTHAN OP_VERIFY",
+          "    OP_ENDIF",
+          "    <3> OP_PICK",
+          "  OP_ELSE",
+          "    OP_SHA256",
+          "  OP_ENDIF",
+          "  OP_CAT",
+          "  OP_ROT OP_SWAP OP_CAT",
+          "  OP_SIZE <1014> OP_GREATERTHAN OP_IF <3> OP_INVOKE OP_ENDIF",
+          "  OP_SWAP OP_IFDUP OP_NOT",
+          "OP_UNTIL",
+          "OP_NIP OP_NIP",
+          "OP_FROMALTSTACK",
+          "OP_TXINPUTCOUNT <42> OP_MUL <8> OP_NUM2BIN OP_CAT <0x01> OP_CAT OP_SHA256",
+          "OP_SWAP",
+          "OP_FROMALTSTACK <8> OP_NUM2BIN OP_CAT <0x01> OP_CAT OP_SHA256",
+          "OP_CAT",
+          "OP_TXOUTPUTCOUNT <41> OP_MUL OP_TOALTSTACK",
+          "<3> <32> OP_NUM2BIN",
+          "OP_TXOUTPUTCOUNT",
+          "OP_BEGIN",
+          "  OP_1SUB",
+          "  OP_DUP OP_OUTPUTTOKENCATEGORY OP_SIZE OP_IF",
+          "    <5> OP_INVOKE",
+          "  OP_ELSE",
+          "    OP_DROP OP_DUP OP_OUTPUTVALUE <9> OP_NUM2BIN",
+          "  OP_ENDIF",
+          "  OP_OVER OP_OUTPUTBYTECODE OP_SHA256 OP_CAT",
+          "  OP_ROT OP_SWAP OP_CAT",
+          "  OP_SIZE <1014> OP_GREATERTHAN OP_IF <3> OP_INVOKE OP_ENDIF",
+          "  OP_SWAP OP_IFDUP OP_NOT",
+          "OP_UNTIL",
+          "OP_FROMALTSTACK <8> OP_NUM2BIN OP_CAT <0x01> OP_CAT OP_SHA256",
+          "OP_CAT OP_SWAP",
+          "<0x4859422d41474701> OP_SWAP OP_CAT",
+          "OP_TXVERSION <5> OP_NUM2BIN OP_CAT",
+          "OP_TXLOCKTIME <5> OP_NUM2BIN OP_CAT",
+          "OP_INPUTINDEX <4> OP_NUM2BIN OP_CAT",
+          "OP_TXINPUTCOUNT <4> OP_NUM2BIN OP_CAT",
+          "OP_TXOUTPUTCOUNT <4> OP_NUM2BIN OP_CAT",
+          "OP_INPUTINDEX OP_OUTPOINTTXHASH OP_CAT",
+          "OP_INPUTINDEX OP_OUTPOINTINDEX <5> OP_NUM2BIN OP_CAT",
+          "OP_SWAP OP_CAT OP_SHA256",
+        ].join("\n"),
+      },
+      slhdsa_cds_body: { name: "SLH-DSA: CheckDataSig Body (613B)", script: HYBRID_SLHDSA_CDS_BODY_ASM },
+      slhdsa_init: { name: "SLH-DSA: Function Table Initializer (294B)", script: HYBRID_SLHDSA_INIT_ASM },
+      slhdsa_cds_core: { name: "SLH-DSA: CheckDataSig Core (319B)", script: HYBRID_SLHDSA_CDS_CORE_ASM },
+      wots_step_suffix: { name: "SLH-DSA: WOTS+ Chain Step Suffix (7B)", script: PQCASH_V2_WOTS_STEP_SUFFIX_ASM },
+      fn_merkle: { name: "SLH-DSA: Fn 0x534c4810 Merkle Auth Path (66B)", script: PQCASH_V2_FN_MERKLE_ASM },
+      fn_wots_pk: { name: "SLH-DSA: Fn 0x534c4811 wots_pkFromSig (143B)", script: PQCASH_V2_FN_WOTS_PK_ASM },
+    },
+    supported: ["BCH_2026_05"],
+  };
+}
+
+/**
  * Compress a Bitauth IDE WalletTemplate using standard RFC 1950 zlib (`CompressionStream("deflate")`)
  * and build a direct `https://ide.bitauth.com/import-template/<base64url>` URL.
  */

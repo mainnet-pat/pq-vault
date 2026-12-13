@@ -26,8 +26,11 @@ import {
   type LmsLegPositionInfo,
   P2SH20_SECURITY_WARNING,
   type PqLegKind,
+  V4_B_CLASSICAL_SCRIPTSIG_BYTES,
   V4_FOLLOWER_SCRIPTSIG_BYTES,
   V4_ROUTER_A_BYTES,
+  V4_ROUTER_B_BYTES,
+  V4_ROUTER_C_BYTES,
   V4_SHELL_BYTES,
   VAULT_PROFILE_META,
   type VaultLegKind,
@@ -59,8 +62,11 @@ export {
   LATTICE_SAFETY_SHORT,
   LATTICE_SAFETY_WARNING,
   P2SH20_SECURITY_WARNING,
+  V4_B_CLASSICAL_SCRIPTSIG_BYTES,
   V4_FOLLOWER_SCRIPTSIG_BYTES,
   V4_ROUTER_A_BYTES,
+  V4_ROUTER_B_BYTES,
+  V4_ROUTER_C_BYTES,
   V4_SHELL_BYTES,
   VAULT_PROFILE_META,
   estimateHybridEscape,
@@ -413,7 +419,16 @@ export function createWatchOnlyVault(params: {
   } else if (params.pubkey32Hex) {
     const clean = params.pubkey32Hex.trim().replace(/^0x/i, "");
     const raw = hexToBytes(clean);
-    if (raw.length === HYBRID_ESCAPE_WATCH_ONLY_BYTES) {
+    if (params.version === "hybrid-v4-b" && raw.length === 65) {
+      const secp256k1Pubkey33 = raw.subarray(0, 33);
+      const escapePkHashHex = bytesToHex(raw.subarray(33, 65));
+      spec = {
+        profile: "hybrid-v4-b",
+        legs: [{ kind: "secp256k1", pubkeyHex: bytesToHex(secp256k1Pubkey33) }],
+        escapePqKind: "slhdsa-128s",
+        escapePkHashHex,
+      };
+    } else if (raw.length === HYBRID_ESCAPE_WATCH_ONLY_BYTES) {
       const { secp256k1Pubkey33, slhdsaPubkey32 } = parseHybridCompoundPubkey(
         raw.subarray(0, HYBRID_PUBKEY_SIZE)
       );
@@ -455,7 +470,7 @@ export function createWatchOnlyVault(params: {
         );
       }
       spec = {
-        profile: "v2-cashtokens",
+        profile: params.version === "pure-v4-c" ? "pure-v4-c" : "v2-cashtokens",
         legs: [{ kind: "slhdsa-128s", pubkeyHex: bytesToHex(pkBytes) }],
       };
     }

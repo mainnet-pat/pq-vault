@@ -166,7 +166,10 @@ export function profileToDefaultLegKinds(profile: VaultProfileId): VaultLegKind[
     case "hybrid-v4":
     case "hybrid-escape":
       return ["secp256k1", "slhdsa-128s", "slhdsa-128s"];
+    case "hybrid-v4-b":
+      return ["secp256k1", "slhdsa-128s"];
     case "v2-cashtokens":
+    case "pure-v4-c":
       return ["slhdsa-128s"];
     case "shrincs-dual":
       return ["secp256k1", "lms-m32-h5", "slhdsa-128s"];
@@ -425,7 +428,7 @@ export function deriveDeterministicVault(params: {
     : null;
 
   const legInputs: CustomLegInput[] = isHybridEscape
-    ? hybridEscapeLegInputs!.slice(0, 2)
+    ? hybridEscapeLegInputs!.slice(0, hybridEscapeLegInputs!.length - 1)
     : params.version === "composite" && params.customLegs && params.customLegs.length >= 2
       ? params.customLegs
       : profileToDefaultLegKinds(params.version).map((kind) => ({ kind }));
@@ -482,17 +485,18 @@ export function deriveDeterministicVault(params: {
       }
     }
 
-    // Universal secp256k1 Escape ((secp AND PQ_1) OR PQ_2):
-    // Derive hidden pure-PQ escape key at leg 2' (`${derivationPath}/2'`). Keep raw esc_pk
-    // strictly inside worker RAM (`legSecrets[2]`) and commit only `escapePkHashHex = HASH256(esc_pk_wire)`
+    // Universal secp256k1 Escape ((secp AND PQ_1) OR PQ_2, or Profile B: secp OR PQ):
+    // Derive hidden pure-PQ escape key at final leg (`1'` for hybrid-v4-b, `2'` for 3-leg profiles).
+    // Keep raw esc_pk strictly inside worker RAM and commit only `escapePkHashHex = HASH256(esc_pk_wire)`
     // in the public VaultSpec.
     if (isHybridEscape) {
-      const pq2Kind = hybridEscapeLegInputs![2].kind as PqLegKind;
-      migrationDerivationPath = `${derivationPath}/${PQ_HD_HYBRID_LEGS.SLHDSA_MIGRATION}'`;
+      const escLegIdx = hybridEscapeLegInputs!.length - 1;
+      const pq2Kind = hybridEscapeLegInputs![escLegIdx].kind as PqLegKind;
+      migrationDerivationPath = `${derivationPath}/${escLegIdx}'`;
       assertHardenedOnlyPqPath(migrationDerivationPath);
       const escapeDerived = deriveLegKeypairFromVaultNode(
         vaultNode,
-        PQ_HD_HYBRID_LEGS.SLHDSA_MIGRATION,
+        escLegIdx,
         pq2Kind
       );
       legSecrets.push(escapeDerived.secret);
@@ -796,13 +800,20 @@ function deserializeAndValidateLegSecrets(
   payloads: SerializedLegSecretPayload[]
 ): WorkerLegSecret[] {
   const isUniversalEscape = Boolean(spec && isUniversalHybridEscapeProfile(spec.profile));
-  const expectedCount = isUniversalEscape ? 3 : spec?.legs?.length ?? -1;
+  const expectedPublicLegs = spec?.profile === "hybrid-v4-b" ? 1 : 2;
+  const expectedCount = isUniversalEscape ? expectedPublicLegs + 1 : spec?.legs?.length ?? -1;
   if (!spec || !Array.isArray(spec.legs) || payloads.length !== expectedCount) {
     throw new Error("Decrypted leg count mismatch against backup spec");
   }
   if (isUniversalEscape) {
-    if (spec.legs.length !== 2 || !spec.escapePkHashHex || !/^[0-9a-f]{64}$/i.test(spec.escapePkHashHex)) {
-      throw new Error(`${spec.profile} backup spec must contain 2 primary legs and 32-byte escapePkHashHex`);
+    if (
+      spec.legs.length !== expectedPublicLegs ||
+      !spec.escapePkHashHex ||
+      !/^[0-9a-f]{64}$/i.test(spec.escapePkHashHex)
+    ) {
+      throw new Error(
+        `${spec.profile} backup spec must contain ${expectedPublicLegs} primary leg(s) and 32-byte escapePkHashHex`
+      );
     }
   }
   const built: WorkerLegSecret[] = [];
@@ -866,9 +877,10 @@ function deserializeAndValidateLegSecrets(
 
     if (isUniversalEscape) {
       const escKind: PqLegKind = spec.escapePqKind ?? "slhdsa-128s";
-      const escPayload = payloads[2];
+      const escIdx = spec.legs.length;
+      const escPayload = payloads[escIdx];
       if (!escPayload || escPayload.kind !== escKind || escPayload.external) {
-        throw new Error(`Decrypted ${spec.profile} escape leg #2 must be a local ${escKind} secret`);
+        throw new Error(`Decrypted ${spec.profile} escape leg #${escIdx} must be a local ${escKind} secret`);
       }
       const expectedHash = spec.escapePkHashHex!.toLowerCase();
       if (escKind === "slhdsa-128s") {
