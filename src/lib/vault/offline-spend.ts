@@ -132,9 +132,9 @@ const UINT_RE = /^\d{1,19}$/;
 const VALID_NETWORKS = new Set<BchNetworkId>(["mainnet", "chipnet"]);
 const VALID_PROFILES = new Set<VaultProfileId>([
   "hybrid",
-  "hybrid-v4",
-  "hybrid-v4-b",
-  "pure-v4-c",
+  "v5-a",
+  "v5-b",
+  "v5-c",
   "hybrid-escape",
   "v2-cashtokens",
   "shrincs-dual",

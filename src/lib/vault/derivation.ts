@@ -163,13 +163,13 @@ export function zeroizeLegSecrets(legs: WorkerLegSecret[]): void {
 export function profileToDefaultLegKinds(profile: VaultProfileId): VaultLegKind[] {
   switch (profile) {
     case "hybrid":
-    case "hybrid-v4":
+    case "v5-b":
     case "hybrid-escape":
       return ["secp256k1", "slhdsa-128s", "slhdsa-128s"];
-    case "hybrid-v4-b":
+    case "v5-a":
       return ["secp256k1", "slhdsa-128s"];
     case "v2-cashtokens":
-    case "pure-v4-c":
+    case "v5-c":
       return ["slhdsa-128s"];
     case "shrincs-dual":
       return ["secp256k1", "lms-m32-h5", "slhdsa-128s"];
@@ -485,9 +485,9 @@ export function deriveDeterministicVault(params: {
       }
     }
 
-    // Universal secp256k1 Escape ((secp AND PQ_1) OR PQ_2, or Profile B: secp OR PQ):
-    // Derive hidden pure-PQ escape key at final leg (`1'` for hybrid-v4-b, `2'` for 3-leg profiles).
-    // Keep raw esc_pk strictly inside worker RAM and commit only `escapePkHashHex = HASH256(esc_pk_wire)`
+    // Universal secp256k1 Escape ((secp AND PQ_1) OR PQ_2, or v5 Profile A: secp OR PQ):
+    // Derive hidden pure-PQ escape key at final leg (`1'` for v5-a, `2'` for 3-leg profiles).
+    // Keep raw esc_pk strictly inside worker RAM and commit only `escapePkHashHex`
     // in the public VaultSpec.
     if (isHybridEscape) {
       const escLegIdx = hybridEscapeLegInputs!.length - 1;
@@ -500,8 +500,11 @@ export function deriveDeterministicVault(params: {
         pq2Kind
       );
       legSecrets.push(escapeDerived.secret);
+      const rawEscPk = hexToBytes(escapeDerived.pub.pubkeyHex);
       escapePkHashHex = bytesToHex(
-        computeUniversalEscapePkHash32(pq2Kind, hexToBytes(escapeDerived.pub.pubkeyHex))
+        params.version === "v5-a" || params.version === "v5-b"
+          ? libauthSha256.hash(rawEscPk)
+          : computeUniversalEscapePkHash32(pq2Kind, rawEscPk)
       );
       escapePqKind = pq2Kind;
     }
@@ -800,7 +803,7 @@ function deserializeAndValidateLegSecrets(
   payloads: SerializedLegSecretPayload[]
 ): WorkerLegSecret[] {
   const isUniversalEscape = Boolean(spec && isUniversalHybridEscapeProfile(spec.profile));
-  const expectedPublicLegs = spec?.profile === "hybrid-v4-b" ? 1 : 2;
+  const expectedPublicLegs = spec?.profile === "v5-a" ? 1 : 2;
   const expectedCount = isUniversalEscape ? expectedPublicLegs + 1 : spec?.legs?.length ?? -1;
   if (!spec || !Array.isArray(spec.legs) || payloads.length !== expectedCount) {
     throw new Error("Decrypted leg count mismatch against backup spec");
@@ -883,10 +886,16 @@ function deserializeAndValidateLegSecrets(
         throw new Error(`Decrypted ${spec.profile} escape leg #${escIdx} must be a local ${escKind} secret`);
       }
       const expectedHash = spec.escapePkHashHex!.toLowerCase();
+      const isV5SingleSha = spec.profile === "v5-a" || spec.profile === "v5-b";
       if (escKind === "slhdsa-128s") {
         const sk = hexToBytes(escPayload.seckeyHex ?? "");
         const pub = slhdsaValidateSeckey(sk);
-        if (bytesToHex(computeUniversalEscapePkHash32("slhdsa-128s", pub)) !== expectedHash) {
+        const actualHash = bytesToHex(
+          isV5SingleSha
+            ? libauthSha256.hash(pub)
+            : computeUniversalEscapePkHash32("slhdsa-128s", pub)
+        );
+        if (actualHash !== expectedHash) {
           sk.fill(0);
           throw new Error(`Decrypted ${spec.profile} escape SLH-DSA key does not match escapePkHashHex`);
         }

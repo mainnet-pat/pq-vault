@@ -446,10 +446,10 @@ export function DepositTab({
         expectedScriptSigBytes: vault.expectedScriptSigBytes,
         fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
         followerScriptSigBytes:
-          vault.version === "hybrid-v4" ||
-          vault.version === "hybrid-v4-b" ||
-          vault.version === "pure-v4-c"
-            ? 61
+          vault.version === "v5-a" ||
+          vault.version === "v5-b" ||
+          vault.version === "v5-c"
+            ? 66
             : undefined,
         inputCount: 1,
         tokenOutputCount: 0,
@@ -464,10 +464,10 @@ export function DepositTab({
             expectedScriptSigBytes: vault.expectedScriptSigBytes,
             fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
             followerScriptSigBytes:
-              vault.version === "hybrid-v4" ||
-              vault.version === "hybrid-v4-b" ||
-              vault.version === "pure-v4-c"
-                ? 61
+              vault.version === "v5-a" ||
+              vault.version === "v5-b" ||
+              vault.version === "v5-c"
+                ? 66
                 : undefined,
             inputCount: effectiveVaultUtxoCount,
             tokenOutputCount: existingTokenUtxoCount,
@@ -490,10 +490,10 @@ export function DepositTab({
       expectedScriptSigBytes: vault.expectedScriptSigBytes,
       fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
       followerScriptSigBytes:
-        vault.version === "hybrid-v4" ||
-        vault.version === "hybrid-v4-b" ||
-        vault.version === "pure-v4-c"
-          ? 61
+        vault.version === "v5-a" ||
+        vault.version === "v5-b" ||
+        vault.version === "v5-c"
+          ? 66
           : undefined,
       inputCount: effectiveVaultUtxoCount + 1,
       tokenOutputCount: existingTokenUtxoCount,
@@ -528,10 +528,10 @@ export function DepositTab({
       expectedScriptSigBytes: vault.expectedScriptSigBytes,
       fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
       followerScriptSigBytes:
-        vault.version === "hybrid-v4" ||
-        vault.version === "hybrid-v4-b" ||
-        vault.version === "pure-v4-c"
-          ? 61
+        vault.version === "v5-a" ||
+        vault.version === "v5-b" ||
+        vault.version === "v5-c"
+          ? 66
           : undefined,
       inputCount: totalInputs,
       tokenOutputCount: totalTokenOuts,
@@ -542,10 +542,10 @@ export function DepositTab({
         expectedScriptSigBytes: vault.expectedScriptSigBytes,
         fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
         followerScriptSigBytes:
-          vault.version === "hybrid-v4" ||
-          vault.version === "hybrid-v4-b" ||
-          vault.version === "pure-v4-c"
-            ? 61
+          vault.version === "v5-a" ||
+          vault.version === "v5-b" ||
+          vault.version === "v5-c"
+            ? 66
             : undefined,
         inputCount: 1,
         tokenOutputCount: 1,
@@ -576,10 +576,10 @@ export function DepositTab({
       expectedScriptSigBytes: vault.expectedScriptSigBytes,
       fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
       followerScriptSigBytes:
-        vault.version === "hybrid-v4" ||
-        vault.version === "hybrid-v4-b" ||
-        vault.version === "pure-v4-c"
-          ? 61
+        vault.version === "v5-a" ||
+        vault.version === "v5-b" ||
+        vault.version === "v5-c"
+          ? 66
           : undefined,
       inputCount: totalInputs,
       tokenOutputCount: totalTokenOuts,
@@ -644,10 +644,10 @@ export function DepositTab({
   ]);
 
   const maxSingleTxSweepUtxos =
-    vault.version === "hybrid-v4" ||
-    vault.version === "hybrid-v4-b" ||
-    vault.version === "pure-v4-c"
-      ? 880
+    vault.version === "v5-a" ||
+    vault.version === "v5-b" ||
+    vault.version === "v5-c"
+      ? 855
       : Math.max(
           1,
           Math.floor(
@@ -812,9 +812,9 @@ export function DepositTab({
     <div className="glass-card rounded-2xl p-6">
       {network === "mainnet" &&
         vault.version !== "hybrid" &&
-        vault.version !== "hybrid-v4" &&
-        vault.version !== "hybrid-v4-b" &&
-        vault.version !== "pure-v4-c" && (
+        vault.version !== "v5-a" &&
+        vault.version !== "v5-b" &&
+        vault.version !== "v5-c" && (
         <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-[#F3D6A4] bg-[#FEF5E4] px-4 py-3 text-xs leading-relaxed text-[#6D3B06]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B86E14]" />
           <span>
@@ -1653,7 +1653,7 @@ export function DepositTab({
                         ? ` (above ${maxSingleTxSweepUtxos} UTXOs, Withdraw will split into a pre-signed multi-TX rapid-burst sweep)`
                         : ""}
                       .{" "}
-                      {vault.version === "hybrid" || vault.version === "hybrid-v4"
+                      {vault.version === "hybrid" || vault.version === "v5-b" || vault.version === "v5-c"
                         ? "Reusing this address is safe: normal spends never reveal the hidden Q-Day escape key (pq_pk_2)."
                         : "Tip: use + Add Vault for separate vault addresses if you want strict per-asset P2SH hash-hiding."}
                     </p>

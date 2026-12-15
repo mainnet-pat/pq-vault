@@ -87,12 +87,12 @@ import {
   OP_HASH256,
   OP_IF,
   OP_IFDUP,
-  OP_INPUTBYTECODE,
   OP_INPUTINDEX,
   OP_INPUTSEQUENCENUMBER,
   OP_INVOKE,
   OP_LESSTHAN,
   OP_LSHIFTNUM,
+  OP_MOD,
   OP_MUL,
   OP_NEGATE,
   OP_NIP,
@@ -160,9 +160,9 @@ export const P2SH20_SECURITY_WARNING =
 
 export type VaultProfileId =
   | "hybrid"
-  | "hybrid-v4"
-  | "hybrid-v4-b"
-  | "pure-v4-c"
+  | "v5-a"
+  | "v5-b"
+  | "v5-c"
   | "hybrid-escape"
   | "v2-cashtokens"
   | "shrincs-dual"
@@ -251,44 +251,44 @@ export const VAULT_PROFILE_META: Record<VaultProfileId, VaultProfileMetadata> = 
     recommended: true,
     approxScriptSigBytes: "9,765 B / 9,785 B",
   },
-  "hybrid-v4": {
-    id: "hybrid-v4",
-    name: "SPHINCS+ & Schnorr v4 (Router A · Aggregating)",
-    shortName: "Hybrid v4 (Router A)",
+  "v5-a": {
+    id: "v5-a",
+    name: "Schnorr OR SPHINCS+ v5 (Profile A · Aggregating)",
+    shortName: "v5 Profile A",
     tagline:
-      "57 B shell + 169 B router_a ((secp0 AND slh1) OR slh2) with 59 B followers (~880 inputs/TX) and 0-SigCheck HYB-AGG escape.",
-    familyBadge: "v4 Router A",
-    securityBits: "128-bit PQ + Classical",
-    stateful: false,
-    hasDualPathFallback: true,
-    usesSecp256k1: true,
-    approxScriptSigBytes: "9,844 B + 59 B/in",
-  },
-  "hybrid-v4-b": {
-    id: "hybrid-v4-b",
-    name: "Schnorr OR SPHINCS+ v4 (Router B · Aggregating)",
-    shortName: "Hybrid v4 (Router B)",
-    tagline:
-      "57 B shell + 153 B router_b (Schnorr OR slh) with 315 B classical spends, 59 B followers (~995 in/TX), and 0-SigCheck HYB-AGG escape.",
-    familyBadge: "v4 Router B",
+      "62 B shell + 105 B router_a (secp0 OR slh) with 271 B classical spends, 64 B followers (~945 in/TX), and 0-SigCheck PQV-SH escape.",
+    familyBadge: "v5 Profile A",
     securityBits: "Classical + 128-bit PQ Escape",
     stateful: false,
     hasDualPathFallback: true,
     usesSecp256k1: true,
-    approxScriptSigBytes: "315 B + 59 B/in",
+    approxScriptSigBytes: "271 B + 64 B/in",
   },
-  "pure-v4-c": {
-    id: "pure-v4-c",
-    name: "Pure SPHINCS+ v4 (Router C · Aggregating)",
-    shortName: "Pure v4 (Router C)",
+  "v5-b": {
+    id: "v5-b",
+    name: "SPHINCS+ & Schnorr v5 (Profile B · Aggregating)",
+    shortName: "v5 Profile B",
     tagline:
-      "57 B shell + 89 B router_c (zero secp256k1 keys at rest) with 59 B followers (~880 in/TX via ephemeral cs_cds_tail) and 0-SigCheck HYB-AGG mode.",
-    familyBadge: "v4 Router C",
+      "62 B shell + 69 B branchless router_b ((secp0 AND slh1) OR slh2) with 64 B followers (~855 in/TX), reusable address, and 0-CS escape.",
+    familyBadge: "v5 Profile B",
+    securityBits: "128-bit PQ + Classical",
+    stateful: false,
+    hasDualPathFallback: true,
+    usesSecp256k1: true,
+    approxScriptSigBytes: "9,780 B + 64 B/in",
+  },
+  "v5-c": {
+    id: "v5-c",
+    name: "Pure SPHINCS+ v5 (Profile C · Aggregating)",
+    shortName: "v5 Profile C",
+    tagline:
+      "62 B shell + 62 B router_c (zero secp256k1 keys at rest) with 64 B followers (~855 in/TX via ephemeral cs_cds_sighash) and 0-CS mode.",
+    familyBadge: "v5 Profile C",
     securityBits: "128-bit Pure Hash PQ",
     stateful: false,
     hasDualPathFallback: true,
     usesSecp256k1: false,
-    approxScriptSigBytes: "9,589 B + 59 B/in",
+    approxScriptSigBytes: "9,603 B + 64 B/in",
   },
   "hybrid-escape": {
     id: "hybrid-escape",
@@ -470,8 +470,8 @@ export function profileUsesLattice(
   }
   if (
     profile === "hybrid" ||
-    profile === "hybrid-v4" ||
-    profile === "hybrid-v4-b" ||
+    profile === "v5-a" ||
+    profile === "v5-b" ||
     profile === "hybrid-escape"
   ) {
     return Boolean(
@@ -491,8 +491,8 @@ export function specUsesLattice(spec: VaultSpec): boolean {
 export function isUniversalHybridEscapeProfile(profile: VaultProfileId): boolean {
   return (
     profile === "hybrid" ||
-    profile === "hybrid-v4" ||
-    profile === "hybrid-v4-b" ||
+    profile === "v5-a" ||
+    profile === "v5-b" ||
     profile === "hybrid-escape"
   );
 }
@@ -1256,140 +1256,123 @@ export function getCanonicalHybridVerifierBodySha256Hex(): string {
   return bytesToHex(sha256.hash(getCanonicalHybridVerifierBodyBytes()));
 }
 
-// ─── Universal Post-Quantum Vault v4.1 (Profile A: router_a) ─────────────────
+// ─── Universal Post-Quantum Vault v5.0 (Profiles A, B, C) ────────────────────
 
-export const V4_SHELL_BYTES = 57;
-export const V4_SHELL_PREFIX_HEX = "748c6376a820";
-export const V4_SHELL_SUFFIX_HEX = "885689568a6776c7c0c788ca517f75014f8768";
-export const V4_FOLLOWER_SCRIPTSIG_BYTES = 59;
-export const V4_ROUTER_A_BYTES = 169;
-export const V4_ROUTER_B_BYTES = 153;
-export const V4_ROUTER_C_BYTES = 89;
+export const V5_SHELL_BYTES = 62;
+export const V5_SHELL_PREFIX_HEX = "748c6376a820";
+export const V5_SHELL_SUFFIX_HEX = "880089008a67c06576c76bcb01188e60975a9c666c6c8768";
+export const V5_FOLLOWER_SCRIPTSIG_BYTES = 64;
+export const V5_AGG_LEADER_SEQUENCE = 0xfaffffff;
+export const V5_ROUTER_A_BYTES = 105;
+export const V5_ROUTER_B_BYTES = 69;
+export const V5_ROUTER_C_BYTES = 62;
 
-export const V4_CS_CDS_TAIL_BYTES = 12;
-export const V4_CS_CDS_TAIL_SHA256 =
+export const V5_CS_CDS_SIGHASH_BYTES = 12;
+export const V5_CS_CDS_SIGHASH_SHA256 =
   "64d013573f8e8b80992a4976d398f6e91119d128e22bad29d5b54b647b65d097";
-export const V4_HYBRID_CDS_PREFIX_BYTES = 41;
-export const V4_HYBRID_CDS_PREFIX_SHA256 =
-  "5da887c5d173d7d373eac3d8d29cc1e968495ab299066b0723626c183350a643";
-export const V4_VERIFIER_BODY_BYTES = 655;
-export const V4_VERIFIER_BODY_SHA256 =
-  "31be7c7935d6a6d7d3fb859499b264b20d1622f4c2a0e508036b0496064bc7d3";
-export const V4_S16_FLUSH_BYTES = 11;
-export const V4_S16_FLUSH_SHA256 =
+export const V5_HYBRID_CDS_PREFIX_BYTES = 36;
+export const V5_HYBRID_CDS_PREFIX_SHA256 =
+  "fdf19b761ebb5a29a1edff6e1d40a9c5024cfb21232dd0c3c317ed8a23c8bbb2";
+export const V5_SLHDSA_INIT_BYTES = 253;
+export const V5_SLHDSA_INIT_SHA256 =
+  "ef8bbab580a66adcab9895077ae96d2d56347ec4681f2d07e607307b47d959b8";
+export const V5_SLHDSA_CDS_CORE_BYTES = 317;
+export const V5_SLHDSA_CDS_CORE_SHA256 =
+  "09403295963bc086e4a873e239773bca8f43ec4158d9772c11a01f5fd3e2bf0c";
+export const V5_SLHDSA_CDS_BYTES = 570;
+export const V5_SLHDSA_CDS_SHA256 =
+  "e184f0a42cfd1f1068a1af900fda0119bd558be5f5ee48b750adee0a218e4518";
+export const V5_HYBRID_CDS_BYTES = 607;
+export const V5_HYBRID_CDS_SHA256 =
+  "0aabbbe6bd23699d02c7654f0be9f73134e01612bc413b3271f82695a7da55ed";
+export const V5_S16_FLUSH_BYTES = 11;
+export const V5_S16_FLUSH_SHA256 =
   "10b4bfca83fc13da764f7784befb79d1d4259f16c79006a3464a49c6c1381b3c";
-export const V4_TOK_IN_PREFIX_BYTES = 32;
-export const V4_TOK_IN_PREFIX_SHA256 =
+export const V5_TOK_IN_PREFIX_BYTES = 32;
+export const V5_TOK_IN_PREFIX_SHA256 =
   "13d7c3c071f49869874958c06820c8e14e029c2d608fd879042405237d5c789f";
-export const V4_TOK_OUT_PREFIX_BYTES = 30;
-export const V4_TOK_OUT_PREFIX_SHA256 =
+export const V5_TOK_OUT_PREFIX_BYTES = 30;
+export const V5_TOK_OUT_PREFIX_SHA256 =
   "5de41566341a9a71139533fa2510cbf08e6a896e370b0628eaad1b80f3e1a99e";
-export const V4_TX_BUILDER_BYTES = 316;
-export const V4_TX_BUILDER_SHA256 =
-  "4ddaf47b537017ffb72b2a8087fd128d8fee055852a113bb3b3589581c8f270f";
+export const V5_SIGHASH_BUILDER_BYTES = 270;
+export const V5_SIGHASH_BUILDER_SHA256 =
+  "248f0deb8fec9fbf8c8fac8fe5027d62eaf523ea844e74b832124c5fb653ac67";
 
-export const V4_A_HYBRID_FILLER_BYTES = 800;
-export const V4_A_HYBRID_AGG_SCRIPTSIG_BYTES = 9844;
-export const V4_A_HYBRID_SINGLE_SCRIPTSIG_BYTES = 9841;
-export const V4_A_ESCAPE_AGG_FILLER_BYTES = 896;
-export const V4_A_ESCAPE_SINGLE_FILLER_BYTES = 898;
-export const V4_A_ESCAPE_SCRIPTSIG_BYTES = 10000;
-export const V4_B_CLASSICAL_SCRIPTSIG_BYTES = 315;
-export const V4_B_ESCAPE_AGG_FILLER_BYTES = 912;
-export const V4_B_ESCAPE_SINGLE_FILLER_BYTES = 914;
-export const V4_B_ESCAPE_SCRIPTSIG_BYTES = 10000;
-export const V4_C_CS_CDS_FILLER_BYTES = 800;
-export const V4_C_CS_CDS_AGG_SCRIPTSIG_BYTES = 9589;
-export const V4_C_CS_CDS_SINGLE_SCRIPTSIG_BYTES = 9586;
-export const V4_C_ESCAPE_AGG_FILLER_BYTES = 1010;
-export const V4_C_ESCAPE_SINGLE_FILLER_BYTES = 1012;
-export const V4_C_ESCAPE_SCRIPTSIG_BYTES = 10000;
+export const V5_A_CLASSICAL_SCRIPTSIG_BYTES = 271;
+export const V5_A_ESCAPE_FILLER_BYTES = 1048;
+export const V5_A_ESCAPE_SCRIPTSIG_BYTES = 10000;
+export const V5_B_HYBRID_FILLER_BYTES = 850;
+export const V5_B_HYBRID_SCRIPTSIG_BYTES = 9780;
+export const V5_B_ESCAPE_FILLER_BYTES = 1052;
+export const V5_B_ESCAPE_SCRIPTSIG_BYTES = 10000;
+export const V5_C_CS_CDS_FILLER_BYTES = 850;
+export const V5_C_CS_CDS_SCRIPTSIG_BYTES = 9603;
+export const V5_C_ESCAPE_FILLER_BYTES = 1093;
+export const V5_C_ESCAPE_SCRIPTSIG_BYTES = 10000;
 
-/** Domain tag for v4 Mode 2 `tx_builder`: `'HYB-AGG\x01'`. */
-export const V4_HYB_AGG_DOMAIN = Uint8Array.of(
-  0x48, 0x59, 0x42, 0x2d, 0x41, 0x47, 0x47, 0x01
+/** Domain tag for v5 Mode 2 `sighash_builder`: `'PQV-SH\x05\x00'`. */
+export const V5_SIGHASH_DOMAIN = Uint8Array.of(
+  0x50, 0x51, 0x56, 0x2d, 0x53, 0x48, 0x05, 0x00
 );
 
-/** Layer 1: Immutable 57 B P2SH32/P2SH20 outer shell (`prevout_a`). */
-export function buildV4OuterShell(routerHash32: Uint8Array): ScriptBuilder {
+/** Mini-Merkle branch hash `bh = SHA256(SHA256(cds_body) || SHA256(pk))`. */
+export function computeV5BranchHash(cdsBody: Uint8Array, pk: Uint8Array): Uint8Array {
+  return sha256.hash(concatBytes(sha256.hash(cdsBody), sha256.hash(pk)));
+}
+
+/** Mini-Merkle branch hash when only `pkSha256 = SHA256(pk)` is known (watch-only / privacy). */
+export function computeV5BranchHashFromPkSha256(
+  cdsBody: Uint8Array,
+  pkSha256: Uint8Array
+): Uint8Array {
+  if (pkSha256.length !== 32) {
+    throw new Error(`Expected 32-byte pkSha256, got ${pkSha256.length} B`);
+  }
+  return sha256.hash(concatBytes(sha256.hash(cdsBody), pkSha256));
+}
+
+/** Layer 1: Immutable 62 B P2SH32/P2SH20 outer shell (`prevout_a` / `prevout_b` / `prevout_c`). */
+export function buildV5OuterShell(routerHash32: Uint8Array): ScriptBuilder {
   if (routerHash32.length !== 32) {
     throw new Error(`Expected 32-byte routerHash32, got ${routerHash32.length} B`);
   }
   const s = new ScriptBuilder();
-  s.comment("=== Layer 1: v4 Immutable Outer Shell (57 B) ===");
+  s.comment("=== Layer 1: v5 Immutable Outer Shell (62 B, nSequence 0xA aggregation) ===");
   s.op(OP_DEPTH, OP_1SUB, OP_IF);
   s.op(OP_DUP, OP_SHA256).data(routerHash32, "ROUTER_HASH").op(OP_EQUALVERIFY);
-  s.num(6).op(OP_DEFINE).num(6).op(OP_INVOKE);
+  s.num(0).op(OP_DEFINE).num(0).op(OP_INVOKE);
   s.op(OP_ELSE);
-  s.op(OP_DUP, OP_UTXOBYTECODE, OP_INPUTINDEX, OP_UTXOBYTECODE, OP_EQUALVERIFY);
-  s.op(OP_INPUTBYTECODE).num(1).op(OP_SPLIT, OP_DROP).data(Uint8Array.of(0x4f)).op(OP_EQUAL);
+  s.op(OP_INPUTINDEX);
+  s.op(OP_BEGIN);
+  s.op(OP_DUP, OP_UTXOBYTECODE, OP_TOALTSTACK);
+  s.op(OP_INPUTSEQUENCENUMBER).num(24).op(OP_RSHIFTNUM).num(16).op(OP_MOD).num(10).op(OP_NUMEQUAL);
+  s.op(OP_UNTIL);
+  s.op(OP_FROMALTSTACK, OP_FROMALTSTACK, OP_EQUAL);
   s.op(OP_ENDIF);
   return s;
 }
 
-/** Layer 2: Profile A Router — `(Schnorr AND PQ_1) OR PQ_2` (169 B, Fn `<6>`). */
-export function buildV4RouterA(params: {
-  compoundPkHash32: Uint8Array;
-  mainCdsHash32: Uint8Array;
-  escPkHash32: Uint8Array;
-  escCdsHash32: Uint8Array;
+/** Layer 2: Profile A Router — `secp0 OR scheme1` (105 B, Zero Altstack, Fn `<0>`). */
+export function buildV5RouterA(params: {
+  secpPkSha256: Uint8Array;
+  escBranchHash32: Uint8Array;
 }): ScriptBuilder {
   for (const [name, buf] of [
-    ["compoundPkHash32", params.compoundPkHash32],
-    ["mainCdsHash32", params.mainCdsHash32],
-    ["escPkHash32", params.escPkHash32],
-    ["escCdsHash32", params.escCdsHash32],
+    ["secpPkSha256", params.secpPkSha256],
+    ["escBranchHash32", params.escBranchHash32],
   ] as const) {
     if (buf.length !== 32) throw new Error(`Expected 32-byte ${name}, got ${buf.length} B`);
   }
   const s = new ScriptBuilder();
-  s.comment("=== Layer 2: Profile A Router — (secp0 AND slh1) OR slh2 (169 B, Fn <6>) ===");
+  s.comment("=== Layer 2: Profile A Router — secp0 OR scheme1 (105 B, Fn <0>) ===");
   s.op(OP_DUP, OP_SIZE, OP_EQUALVERIFY, OP_IF);
-  s.data(params.compoundPkHash32, "COMPOUND_PK_HASH");
-  s.data(params.mainCdsHash32, "MAIN_CDS_HASH");
-  s.op(OP_ELSE);
-  s.data(params.escPkHash32, "ESC_PK_HASH");
-  s.data(params.escCdsHash32, "ESC_CDS_HASH");
-  s.op(OP_ENDIF);
-  s.op(OP_ROT, OP_DUP, OP_SHA256, OP_ROT, OP_EQUALVERIFY);
-  s.num(1).op(OP_DEFINE);
-  s.op(OP_SWAP, OP_DUP, OP_HASH256, OP_ROT, OP_EQUALVERIFY);
-  s.op(OP_ROT, OP_DUP).num(2).op(OP_DEFINE);
-  s.op(OP_INPUTINDEX, OP_OUTPOINTTXHASH, OP_CAT);
-  s.op(OP_INPUTINDEX, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
-  s.op(OP_SWAP).num(1).op(OP_INVOKE, OP_VERIFY);
-  s.num(2).op(OP_INVOKE);
-  s.num(1);
-  return s;
-}
-
-/** Layer 2: Profile B Router — `Schnorr OR PQ` (153 B, Fn `<6>`). */
-export function buildV4RouterB(params: {
-  secpPkHash32: Uint8Array;
-  escPkHash32: Uint8Array;
-  escCdsHash32: Uint8Array;
-}): ScriptBuilder {
-  for (const [name, buf] of [
-    ["secpPkHash32", params.secpPkHash32],
-    ["escPkHash32", params.escPkHash32],
-    ["escCdsHash32", params.escCdsHash32],
-  ] as const) {
-    if (buf.length !== 32) throw new Error(`Expected 32-byte ${name}, got ${buf.length} B`);
-  }
-  const s = new ScriptBuilder();
-  s.comment("=== Layer 2: Profile B Router — Schnorr OR slh (153 B, Fn <6>) ===");
-  s.op(OP_DUP, OP_SIZE, OP_EQUALVERIFY, OP_IF);
-  s.op(OP_DUP, OP_HASH256).data(params.secpPkHash32, "SECP_PK_HASH").op(OP_EQUALVERIFY);
-  s.op(OP_OVER, OP_SIZE, OP_1SUB, OP_SPLIT, OP_NIP, OP_TOALTSTACK);
+  s.op(OP_DUP, OP_SHA256).data(params.secpPkSha256, "SECP_PK_SHA256").op(OP_EQUALVERIFY);
   s.op(OP_CHECKSIGVERIFY);
-  s.op(OP_FROMALTSTACK).data(Uint8Array.of(0xdf)).op(OP_AND).data(Uint8Array.of(0x41)).op(OP_EQUAL, OP_IF);
-  s.num(-1).op(OP_EQUALVERIFY);
-  s.op(OP_ENDIF);
   s.op(OP_ELSE);
-  s.op(OP_DUP, OP_SHA256).data(params.escCdsHash32, "ESC_CDS_HASH").op(OP_EQUALVERIFY);
-  s.num(1).op(OP_DEFINE);
-  s.op(OP_DUP, OP_HASH256).data(params.escPkHash32, "ESC_PK_HASH").op(OP_EQUALVERIFY);
-  s.op(OP_ROT, OP_DUP).num(2).op(OP_DEFINE);
+  s.op(OP_DUP).num(1).op(OP_DEFINE, OP_SHA256);
+  s.num(2).op(OP_PICK, OP_SHA256, OP_CAT, OP_SHA256);
+  s.data(params.escBranchHash32, "ESC_BRANCH_HASH").op(OP_EQUALVERIFY);
+  s.op(OP_DUP).num(2).op(OP_DEFINE, OP_SHA256);
   s.op(OP_INPUTINDEX, OP_OUTPOINTTXHASH, OP_CAT);
   s.op(OP_INPUTINDEX, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
   s.op(OP_SWAP).num(1).op(OP_INVOKE, OP_VERIFY);
@@ -1399,63 +1382,216 @@ export function buildV4RouterB(params: {
   return s;
 }
 
-/** Layer 2: Profile C Router — Single-Leg `Pure PQ` (89 B w/ 32 B `pq_pk`, Fn `<6>`). */
-export function buildV4RouterC(params: {
-  pqPk32: Uint8Array;
-  pqCdsHash32: Uint8Array;
-}): ScriptBuilder {
-  if (params.pqPk32.length !== 32) {
-    throw new Error(`Expected 32-byte pqPk32, got ${params.pqPk32.length} B`);
-  }
-  if (params.pqCdsHash32.length !== 32) {
-    throw new Error(`Expected 32-byte pqCdsHash32, got ${params.pqCdsHash32.length} B`);
+/** Layer 2: Profile B Router — `scheme0 OR scheme1` (69 B, Branchless, Zero Altstack, Fn `<0>`). */
+export function buildV5RouterB(bRoot32: Uint8Array): ScriptBuilder {
+  if (bRoot32.length !== 32) {
+    throw new Error(`Expected 32-byte bRoot32, got ${bRoot32.length} B`);
   }
   const s = new ScriptBuilder();
-  s.comment("=== Layer 2: Profile C Router — Single-Leg Pure PQ (89 B, Fn <6>) ===");
-  s.op(OP_DUP, OP_SHA256).data(params.pqCdsHash32, "PQ_CDS_HASH").op(OP_EQUALVERIFY);
-  s.num(1).op(OP_DEFINE);
-  s.op(OP_SWAP, OP_DUP).num(2).op(OP_DEFINE);
+  s.comment("=== Layer 2: Profile B Router — scheme0 OR scheme1 (69 B, Branchless, Fn <0>) ===");
+  s.op(OP_DUP).num(1).op(OP_DEFINE, OP_SHA256);
+  s.num(4).op(OP_PICK, OP_SHA256, OP_CAT, OP_SHA256);
+  s.op(OP_ROT, OP_DUP, OP_SIZE, OP_EQUALVERIFY, OP_ROLL);
+  s.op(OP_CAT, OP_SHA256).data(bRoot32, "B_ROOT").op(OP_EQUALVERIFY);
+  s.op(OP_DUP).num(2).op(OP_DEFINE, OP_SHA256);
   s.op(OP_INPUTINDEX, OP_OUTPOINTTXHASH, OP_CAT);
   s.op(OP_INPUTINDEX, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
-  s.data(params.pqPk32, "PQ_PK");
-  s.num(1).op(OP_INVOKE, OP_VERIFY);
+  s.op(OP_SWAP).num(1).op(OP_INVOKE, OP_VERIFY);
   s.num(2).op(OP_INVOKE);
   s.num(1);
   return s;
 }
 
-/** Zero-OP_CHECKSIG raw-message Hybrid Schnorr CDS Prefix (41 B). */
-export function buildV4HybridCdsPrefix(): ScriptBuilder {
+/** Layer 2: Profile C Router — Single-Leg `scheme0` (62 B, Fixed-Size, Zero Altstack, Fn `<0>`). */
+export function buildV5RouterC(cBranchHash32: Uint8Array): ScriptBuilder {
+  if (cBranchHash32.length !== 32) {
+    throw new Error(`Expected 32-byte cBranchHash32, got ${cBranchHash32.length} B`);
+  }
   const s = new ScriptBuilder();
-  s.comment("=== v4 Universal Hybrid Schnorr CDS Prefix (41 B, Raw Msg) ===");
-  s.op(OP_TOALTSTACK);
-  s.op(OP_ROT, OP_SIZE, OP_IF);
-  s.op(OP_SWAP).num(33).op(OP_SPLIT).num(1).op(OP_SPLIT);
-  s.op(OP_SWAP, OP_FROMALTSTACK, OP_EQUALVERIFY, OP_TOALTSTACK);
-  s.op(OP_SWAP).num(1).op(OP_SPLIT, OP_SWAP).data(Uint8Array.of(0x40)).op(OP_EQUALVERIFY);
-  s.num(64).op(OP_SPLIT, OP_SIZE, OP_VERIFY, OP_TOALTSTACK);
-  s.num(2).op(OP_PICK).num(2).op(OP_ROLL, OP_CHECKDATASIGVERIFY);
-  s.op(OP_FROMALTSTACK, OP_SWAP, OP_FROMALTSTACK);
+  s.comment("=== Layer 2: Profile C Router — Single-Leg Pure PQ (62 B, Fn <0>) ===");
+  s.op(OP_DUP).num(1).op(OP_DEFINE, OP_SHA256);
+  s.num(2).op(OP_PICK, OP_SHA256, OP_CAT, OP_SHA256);
+  s.data(cBranchHash32, "C_BRANCH_HASH").op(OP_EQUALVERIFY);
+  s.op(OP_DUP).num(2).op(OP_DEFINE, OP_SHA256);
+  s.op(OP_INPUTINDEX, OP_OUTPOINTTXHASH, OP_CAT);
+  s.op(OP_INPUTINDEX, OP_OUTPOINTINDEX).num(5).op(OP_NUM2BIN, OP_CAT);
+  s.op(OP_SWAP).num(1).op(OP_INVOKE, OP_VERIFY);
+  s.num(2).op(OP_INVOKE);
+  s.num(1);
+  return s;
+}
+
+/** Zero-OP_CHECKSIG Hybrid Schnorr CDS Prefix (36 B). */
+export function buildV5HybridCdsPrefix(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v5 Universal Hybrid Schnorr CDS Prefix (36 B, Raw Msg) ===");
+  s.num(3).op(OP_ROLL, OP_SIZE, OP_IF);
+  s.op(OP_ROT).num(33).op(OP_SPLIT).num(1).op(OP_SPLIT);
+  s.op(OP_TOALTSTACK, OP_SWAP, OP_TOALTSTACK, OP_ROT, OP_EQUALVERIFY);
+  s.num(1).op(OP_SPLIT, OP_SWAP, OP_DUP).data(Uint8Array.of(0x40)).op(OP_EQUALVERIFY, OP_SPLIT);
+  s.op(OP_SIZE, OP_VERIFY);
+  s.op(OP_ROT, OP_ROT, OP_OVER, OP_FROMALTSTACK, OP_CHECKDATASIGVERIFY, OP_FROMALTSTACK);
   s.op(OP_ELSE);
-  s.op(OP_FROMALTSTACK, OP_DROP, OP_ROT, OP_ROT);
+  s.op(OP_NIP, OP_ROT, OP_ROT);
   s.op(OP_ENDIF);
   return s;
 }
 
-/** v4 1-Shot Hybrid CDS Verifier Body for SLH-DSA-128s (655 B). */
-export function buildV4VerifierBody(): ScriptBuilder {
+/** v5 Optimized Fn 0x534c4810 Merkle Auth Path (48 B). */
+function buildV5FnMerkle(): ScriptBuilder {
   const s = new ScriptBuilder();
-  s.comment("=== v4 Hybrid CDS Verifier Body (655 B, Raw Msg) ===");
-  s.op(OP_8); // pq_tag = 0x08 (SLH-DSA-SHA2-128s)
-  s.raw(buildV4HybridCdsPrefix());
-  s.raw(buildHybridSlhdsaCdsBody());
+  s.op(OP_ROT, OP_TOALTSTACK);
+  s.num(0).op(OP_ROT, OP_ROT, OP_FROMALTSTACK);
+  s.op(OP_BEGIN);
+  s.num(16).op(OP_SPLIT, OP_TOALTSTACK);
+  s.op(OP_ROT, OP_DUP, OP_1, OP_RSHIFTNUM, OP_TOALTSTACK).num(2).op(OP_MOD);
+  s.op(OP_IF, OP_SWAP, OP_ENDIF, OP_CAT);
+  s.op(OP_SWAP, OP_1ADD);
+  s.num(2).op(OP_PICK, OP_OVER, OP_CAT);
+  s.op(OP_FROMALTSTACK, OP_TUCK, OP_4, OP_NUM2BIN, OP_REVERSEBYTES, OP_CAT);
+  s.num(3).op(OP_ROLL, OP_CAT, OP_SHA256).num(16).op(OP_SPLIT, OP_DROP);
+  s.op(OP_FROMALTSTACK, OP_SIZE, OP_NOT);
+  s.op(OP_UNTIL);
+  s.op(OP_DROP, OP_NIP, OP_NIP, OP_NIP);
   return s;
 }
 
-/** Layer 3 Mode 1: Constant 12 B `cs_cds_tail` gadget (Fn `<7>`). */
-export function buildV4CsCdsTail(): ScriptBuilder {
+/** v5 Optimized Fn 0x534c4811 wots_pkFromSig (121 B). */
+function buildV5FnWots(): ScriptBuilder {
   const s = new ScriptBuilder();
-  s.comment("=== Layer 3: cs_cds_tail (12 B, Fn <7>) ===");
+  s.op(OP_DUP).num(-480).op(OP_SWAP);
+  s.op(OP_BEGIN);
+  s.num(1).op(OP_SPLIT, OP_SWAP);
+  s.op(OP_DUP, OP_4, OP_RSHIFTBIN, OP_BIN2NUM);
+  s.op(OP_SWAP).num(15).op(OP_AND, OP_BIN2NUM, OP_ADD);
+  s.op(OP_ROT, OP_ADD, OP_SWAP, OP_SIZE, OP_NOT);
+  s.op(OP_UNTIL);
+  s.op(OP_DROP, OP_NEGATE);
+  s.op(OP_SWAP, OP_REVERSEBYTES).data(Uint8Array.of(0x00)).op(OP_CAT, OP_BIN2NUM);
+  s.num(12).op(OP_LSHIFTNUM, OP_ADD);
+  s.num(3).op(OP_PICK).num(1).op(OP_CAT).num(3).op(OP_PICK, OP_CAT).num(0).op(OP_8, OP_NUM2BIN, OP_CAT, OP_TOALTSTACK);
+  s.num(3).op(OP_ROLL).data(Uint8Array.of(0x00)).op(OP_CAT).num(3).op(OP_ROLL, OP_CAT).data(ZEROS_3).op(OP_CAT);
+  s.num(0).op(OP_ROT).num(35).num(4).op(OP_ROLL);
+  s.op(OP_BEGIN);
+  s.op(OP_SWAP, OP_1SUB, OP_TUCK, OP_4, OP_LSHIFTNUM, OP_SPLIT, OP_SWAP, OP_TOALTSTACK);
+  s.num(4).op(OP_PICK).num(2).op(OP_PICK, OP_1, OP_NUM2BIN, OP_CAT).data(ZEROS_3).op(OP_CAT, OP_SWAP);
+  s.num(3).op(OP_ROLL, OP_DUP, OP_4, OP_RSHIFTNUM, OP_TOALTSTACK);
+  s.num(16).op(OP_MOD).data(PQCASH_V2_SLH_FN_PREFIX).op(OP_SWAP, OP_CAT, OP_INVOKE);
+  s.op(OP_ROT, OP_CAT, OP_FROMALTSTACK, OP_ROT, OP_FROMALTSTACK, OP_OVER, OP_NOT);
+  s.op(OP_UNTIL);
+  s.op(OP_2DROP, OP_DROP, OP_NIP, OP_FROMALTSTACK, OP_SWAP, OP_CAT, OP_SHA256).num(16).op(OP_SPLIT, OP_DROP);
+  return s;
+}
+
+/** v5 Stack-neutral `slhdsa_init` (253 B, registers 'SLH' & 'SLH'||0x01..0x11). */
+export function buildV5SlhdsaInit(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v5 FIPS 205 SLH-DSA-SHA2-128s Function Table Initializer (253 B) ===");
+  s.data(Uint8Array.of(OP_NIP)).data(Uint8Array.of(0x53, 0x4c, 0x48, 0x0f)).op(OP_DEFINE);
+  s.data(WOTS_STEP_SUFFIX, "WOTS_STEP_SUFFIX");
+  s.data(Uint8Array.of(OP_SWAP, 0x5e)).op(OP_OVER, OP_CAT);
+  s.op(OP_DUP).data(Uint8Array.of(0x53, 0x4c, 0x48, 0x0e)).op(OP_DEFINE);
+  s.num(13);
+  s.op(OP_BEGIN);
+  s.data(Uint8Array.of(OP_OVER));
+  s.op(OP_OVER).num(80).op(OP_ADD, OP_CAT);
+  s.num(3).op(OP_PICK, OP_CAT);
+  s.op(OP_ROT, OP_CAT);
+  s.op(OP_TUCK, OP_OVER);
+  s.data(PQCASH_V2_SLH_FN_PREFIX).op(OP_SWAP, OP_CAT, OP_DEFINE);
+  s.op(OP_1SUB, OP_IFDUP, OP_NOT, OP_UNTIL);
+  s.op(OP_SWAP);
+  s.data(Uint8Array.of(OP_OVER, 0x01, 0x00));
+  s.op(OP_SWAP, OP_CAT, OP_SWAP, OP_CAT);
+  s.data(PQCASH_V2_SLH_FN_PREFIX).op(OP_DEFINE);
+  s.defineFn(FN_SLH_MERKLE, buildV5FnMerkle(), "SLH_MERKLE_V5");
+  s.defineFn(FN_SLH_WOTS, buildV5FnWots(), "SLH_WOTS_V5");
+  return s;
+}
+
+/** v5 Reusable `slhdsa_cds_core` (317 B, strict NULLFAIL). */
+export function buildV5SlhdsaCdsCore(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v5 FIPS 205 Pure SLH-DSA-SHA2-128s CheckDataSig Core (317 B) ===");
+  s.op(OP_ROT, OP_SIZE, OP_DUP, OP_IF);
+  s.num(7856).op(OP_NUMEQUALVERIFY);
+  s.op(OP_SWAP, OP_SIZE).num(32).op(OP_NUMEQUALVERIFY);
+  s.num(16).op(OP_SPLIT, OP_DUP, OP_TOALTSTACK);
+  s.num(2).op(OP_ROLL);
+  s.num(16).op(OP_SPLIT).num(2912).op(OP_SPLIT, OP_TOALTSTACK, OP_TOALTSTACK);
+
+  s.num(2).op(OP_PICK, OP_CAT, OP_DUP, OP_ROT, OP_CAT).data(Uint8Array.of(0x00, 0x00)).op(OP_CAT);
+  s.num(3).op(OP_ROLL, OP_CAT, OP_SHA256, OP_CAT).num(0).op(OP_4, OP_NUM2BIN, OP_CAT, OP_SHA256).num(30).op(OP_SPLIT, OP_DROP);
+  s.op(OP_SWAP).num(0).num(48).op(OP_NUM2BIN, OP_CAT, OP_SWAP);
+
+  s.num(21).op(OP_SPLIT).num(7).op(OP_SPLIT);
+  s.data(Uint8Array.of(0x01, 0xff)).op(OP_AND, OP_REVERSEBYTES).data(Uint8Array.of(0x00)).op(OP_CAT, OP_BIN2NUM);
+  s.op(OP_SWAP).data(Uint8Array.of(0x3f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff)).op(OP_AND, OP_REVERSEBYTES).data(Uint8Array.of(0x00)).op(OP_CAT, OP_BIN2NUM);
+  s.op(OP_ROT, OP_REVERSEBYTES).data(Uint8Array.of(0x00)).op(OP_CAT, OP_BIN2NUM);
+
+  // FORS Verification (k = 14 trees, height a = 12)
+  s.num(3).op(OP_PICK).data(Uint8Array.of(0x00)).op(OP_CAT);
+  s.num(2).op(OP_PICK, OP_8, OP_NUM2BIN, OP_REVERSEBYTES, OP_CAT);
+  s.num(3).op(OP_PICK, OP_4, OP_NUM2BIN, OP_REVERSEBYTES);
+  s.op(OP_2DUP).num(4).op(OP_SWAP, OP_CAT, OP_CAT).num(0).op(OP_8, OP_NUM2BIN, OP_CAT);
+  s.op(OP_ROT).num(3).op(OP_CAT, OP_ROT, OP_CAT).data(ZEROS_3).op(OP_CAT, OP_FROMALTSTACK, OP_ROT, OP_TOALTSTACK);
+
+  s.data(new Uint8Array(0)).op(OP_SWAP).num(0).num(4).op(OP_ROLL).num(156);
+  s.op(OP_BEGIN);
+  s.op(OP_2DUP, OP_RSHIFTNUM, OP_DUP, OP_2, OP_PICK, OP_LSHIFTNUM);
+  s.num(3).op(OP_ROLL, OP_SWAP, OP_SUB, OP_ROT, OP_ROT);
+  s.num(3).op(OP_PICK).num(12).op(OP_LSHIFTNUM, OP_ADD);
+  s.num(4).op(OP_ROLL).num(208).op(OP_SPLIT, OP_TOALTSTACK).num(16).op(OP_SPLIT);
+  s.num(7).op(OP_PICK).data(Uint8Array.of(0x00)).op(OP_CAT);
+  s.num(3).op(OP_PICK, OP_4, OP_NUM2BIN, OP_REVERSEBYTES, OP_CAT);
+  s.num(2).op(OP_ROLL, OP_CAT, OP_SHA256).num(16).op(OP_SPLIT, OP_DROP);
+  s.num(7).op(OP_PICK).num(2).op(OP_ROLL).num(3).op(OP_ROLL).num(3).op(OP_ROLL).invoke(FN_SLH_MERKLE, "SLH_MERKLE_V5");
+  s.num(4).op(OP_ROLL, OP_SWAP, OP_CAT, OP_FROMALTSTACK).num(4).op(OP_ROLL, OP_1ADD);
+  s.num(4).op(OP_ROLL).num(4).op(OP_ROLL).num(12).op(OP_SUB);
+  s.num(2).op(OP_PICK).num(14).op(OP_NUMEQUAL, OP_UNTIL);
+
+  s.op(OP_2DROP, OP_2DROP, OP_NIP, OP_FROMALTSTACK, OP_SWAP, OP_CAT, OP_SHA256).num(16).op(OP_SPLIT, OP_DROP);
+
+  // XMSS Hypertree Verification (d = 7 layers, subtree height h' = 9)
+  s.num(0);
+  s.op(OP_BEGIN);
+  s.op(OP_FROMALTSTACK).num(704).op(OP_SPLIT, OP_TOALTSTACK).num(560).op(OP_SPLIT, OP_TOALTSTACK);
+  s.num(5).op(OP_PICK).num(2).op(OP_PICK, OP_1, OP_NUM2BIN, OP_CAT);
+  s.num(4).op(OP_PICK, OP_8, OP_NUM2BIN, OP_REVERSEBYTES, OP_CAT, OP_DUP, OP_TOALTSTACK);
+  s.num(5).op(OP_PICK, OP_4, OP_NUM2BIN, OP_REVERSEBYTES).num(2).op(OP_ROLL).num(4).op(OP_ROLL).invoke(FN_SLH_WOTS, "SLH_WOTS_V5");
+  s.op(OP_FROMALTSTACK).num(2).num(8).op(OP_NUM2BIN, OP_CAT, OP_FROMALTSTACK);
+  s.num(5).op(OP_ROLL).num(3).op(OP_ROLL).invoke(FN_SLH_MERKLE, "SLH_MERKLE_V5");
+  s.op(OP_SWAP, OP_1ADD).num(2).op(OP_ROLL, OP_DUP, OP_9, OP_RSHIFTNUM, OP_TUCK, OP_9, OP_LSHIFTNUM, OP_SUB);
+  s.op(OP_SWAP, OP_2SWAP, OP_DUP, OP_7, OP_NUMEQUAL, OP_UNTIL);
+
+  s.op(OP_DROP, OP_NIP, OP_NIP, OP_NIP, OP_FROMALTSTACK, OP_DROP, OP_FROMALTSTACK, OP_EQUALVERIFY, OP_1);
+  s.op(OP_ELSE, OP_2DROP, OP_2DROP, OP_0, OP_ENDIF);
+  return s;
+}
+
+/** v5 1-Shot `slhdsa_cds` verifier (570 B = 253 B `slhdsa_init` || 317 B `slhdsa_cds_core`). */
+export function buildV5SlhdsaCds(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v5 FIPS 205 Pure SLH-DSA-SHA2-128s CheckDataSig Verifier (570 B) ===");
+  s.raw(buildV5SlhdsaInit());
+  s.raw(buildV5SlhdsaCdsCore());
+  return s;
+}
+
+/** v5 1-Shot `hybrid_cds` verifier for SLH-DSA-128s (607 B). */
+export function buildV5HybridCds(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== v5 Hybrid CDS Verifier (607 B, Raw Msg) ===");
+  s.op(OP_8); // pq_tag = 0x08 (SLH-DSA-SHA2-128s)
+  s.raw(buildV5HybridCdsPrefix());
+  s.raw(buildV5SlhdsaCds());
+  return s;
+}
+
+/** Layer 3 Mode 1: Constant 12 B `cs_cds_sighash` gadget (Fn `<3>`). */
+export function buildV5CsCdsSighash(): ScriptBuilder {
+  const s = new ScriptBuilder();
+  s.comment("=== Layer 3: cs_cds_sighash (12 B, Fn <3>) ===");
   s.num(3).op(OP_PICK, OP_SIZE).num(64).op(OP_NUMEQUALVERIFY);
   s.num(2).op(OP_ROLL, OP_CAT);
   s.op(OP_OVER, OP_CHECKSIGVERIFY);
@@ -1464,7 +1600,7 @@ export function buildV4CsCdsTail(): ScriptBuilder {
 }
 
 /** SHA256-S16 Fn `<3>`: 1,015 B block flush helper (11 B). */
-export function buildV4S16Flush(): ScriptBuilder {
+export function buildV5S16Flush(): ScriptBuilder {
   return new ScriptBuilder()
     .num(1014)
     .op(OP_SPLIT, OP_SWAP)
@@ -1473,7 +1609,7 @@ export function buildV4S16Flush(): ScriptBuilder {
 }
 
 /** SHA256-S16 Fn `<4>`: 114 B token prevout prefix builder (32 B). */
-export function buildV4TokInPrefix(): ScriptBuilder {
+export function buildV5TokInPrefix(): ScriptBuilder {
   const s = new ScriptBuilder();
   s.data(Uint8Array.of(0x00)).op(OP_CAT).num(33).op(OP_SPLIT, OP_DROP);
   s.op(OP_OVER, OP_UTXOVALUE).num(8).op(OP_NUM2BIN).data(Uint8Array.of(0x01)).op(OP_CAT);
@@ -1485,7 +1621,7 @@ export function buildV4TokInPrefix(): ScriptBuilder {
 }
 
 /** SHA256-S16 Fn `<5>`: 114 B token output prefix builder (30 B). */
-export function buildV4TokOutPrefix(): ScriptBuilder {
+export function buildV5TokOutPrefix(): ScriptBuilder {
   const s = new ScriptBuilder();
   s.data(Uint8Array.of(0x00)).op(OP_CAT).num(33).op(OP_SPLIT, OP_DROP);
   s.op(OP_OVER, OP_OUTPUTVALUE).num(8).op(OP_NUM2BIN).data(Uint8Array.of(0x01)).op(OP_CAT);
@@ -1496,20 +1632,13 @@ export function buildV4TokOutPrefix(): ScriptBuilder {
   return s;
 }
 
-/** Layer 3 Mode 2: Zero-OP_CHECKSIG 3-Stream SHA256-S16 Full-TX Builder (316 B, `'HYB-AGG\x01'`). */
-export function buildV4TxBuilder(): ScriptBuilder {
+/** Layer 3 Mode 2: Zero-OP_CHECKSIG 3-Stream SHA256-S16 Full-TX Sighash Builder (270 B, `'PQV-SH\x05\x00'`). */
+export function buildV5SighashBuilder(): ScriptBuilder {
   const s = new ScriptBuilder();
-  s.comment("=== Layer 3: Zero-OP_CHECKSIG Full-TX Builder (316 B, 'HYB-AGG\\x01') ===");
-  s.data(buildV4S16Flush().toBytes(), "S16_FLUSH").num(3).op(OP_DEFINE);
-  s.data(buildV4TokInPrefix().toBytes(), "TOK_IN_PREFIX").num(4).op(OP_DEFINE);
-  s.data(buildV4TokOutPrefix().toBytes(), "TOK_OUT_PREFIX").num(5).op(OP_DEFINE);
-
-  s.op(OP_DUP).data(Uint8Array.of(0xfe)).op(OP_AND).data(Uint8Array.of(0x00)).op(OP_EQUALVERIFY);
-  s.op(OP_DUP, OP_IF);
-  s.op(OP_INPUTINDEX, OP_UTXOBYTECODE, OP_DUP, OP_SHA256);
-  s.op(OP_ELSE);
-  s.data(Uint8Array.of(0x6a)).num(0);
-  s.op(OP_ENDIF);
+  s.comment("=== Layer 3: Zero-OP_CHECKSIG Full-TX Sighash Builder (270 B, 'PQV-SH\\x05\\x00') ===");
+  s.data(buildV5S16Flush().toBytes(), "S16_FLUSH").num(3).op(OP_DEFINE);
+  s.data(buildV5TokInPrefix().toBytes(), "TOK_IN_PREFIX").num(4).op(OP_DEFINE);
+  s.data(buildV5TokOutPrefix().toBytes(), "TOK_OUT_PREFIX").num(5).op(OP_DEFINE);
 
   // Streams 1 + 2: Input wire stream (IV = 1) & Prevout stream (IV = 2)
   s.op(OP_TXINPUTCOUNT).num(41).op(OP_MUL, OP_TOALTSTACK);
@@ -1525,25 +1654,19 @@ export function buildV4TxBuilder(): ScriptBuilder {
   s.op(OP_SIZE).num(1014).op(OP_GREATERTHAN, OP_IF).num(3).op(OP_INVOKE, OP_ENDIF);
   s.op(OP_TOALTSTACK);
 
-  // Stream 2 (41B plain / 114B token prevout + <64B sole-leader guard)
+  // Stream 2 (41B plain / 114B token prevout)
   s.op(OP_DUP, OP_UTXOTOKENCATEGORY, OP_SIZE, OP_IF);
   s.num(4).op(OP_INVOKE);
   s.op(OP_ELSE);
   s.op(OP_DROP, OP_DUP, OP_UTXOVALUE).num(9).op(OP_NUM2BIN);
   s.op(OP_ENDIF);
-  s.op(OP_OVER, OP_UTXOBYTECODE, OP_DUP).num(6).op(OP_PICK, OP_EQUAL, OP_IF);
-  s.op(OP_DROP, OP_OVER, OP_INPUTINDEX, OP_NUMNOTEQUAL, OP_IF);
-  s.op(OP_OVER, OP_INPUTBYTECODE, OP_SIZE, OP_NIP).num(64).op(OP_LESSTHAN, OP_VERIFY);
-  s.op(OP_ENDIF);
-  s.num(3).op(OP_PICK);
-  s.op(OP_ELSE, OP_SHA256, OP_ENDIF, OP_CAT);
-
+  s.op(OP_OVER, OP_UTXOBYTECODE, OP_SHA256, OP_CAT);
   s.op(OP_ROT, OP_SWAP, OP_CAT);
   s.op(OP_SIZE).num(1014).op(OP_GREATERTHAN, OP_IF).num(3).op(OP_INVOKE, OP_ENDIF);
   s.op(OP_SWAP, OP_IFDUP, OP_NOT, OP_UNTIL);
 
   // Finalize Stream 1 (in_hash) and Stream 2 (prevout_hash)
-  s.op(OP_NIP, OP_NIP, OP_FROMALTSTACK);
+  s.op(OP_FROMALTSTACK);
   s.op(OP_TXINPUTCOUNT).num(42).op(OP_MUL).num(8).op(OP_NUM2BIN, OP_CAT);
   s.data(Uint8Array.of(0x01)).op(OP_CAT, OP_SHA256);
   s.op(OP_SWAP, OP_FROMALTSTACK).num(8).op(OP_NUM2BIN, OP_CAT);
@@ -1564,8 +1687,8 @@ export function buildV4TxBuilder(): ScriptBuilder {
   s.op(OP_SWAP, OP_IFDUP, OP_NOT, OP_UNTIL);
   s.op(OP_FROMALTSTACK).num(8).op(OP_NUM2BIN, OP_CAT).data(Uint8Array.of(0x01)).op(OP_CAT, OP_SHA256);
 
-  // Final 164 B preimage -> SHA256
-  s.op(OP_CAT, OP_SWAP).data(V4_HYB_AGG_DOMAIN, "HYB_AGG_V1").op(OP_SWAP, OP_CAT);
+  // Final 163 B preimage -> SHA256
+  s.op(OP_CAT).data(V5_SIGHASH_DOMAIN, "PQV_SH_V5");
   s.op(OP_TXVERSION).num(5).op(OP_NUM2BIN, OP_CAT);
   s.op(OP_TXLOCKTIME).num(5).op(OP_NUM2BIN, OP_CAT);
   s.op(OP_INPUTINDEX).num(4).op(OP_NUM2BIN, OP_CAT);
@@ -1577,31 +1700,36 @@ export function buildV4TxBuilder(): ScriptBuilder {
   return s;
 }
 
-let cachedV4VerifierBody: Uint8Array | null = null;
-export function getCanonicalV4VerifierBodyBytes(): Uint8Array {
-  if (!cachedV4VerifierBody) cachedV4VerifierBody = buildV4VerifierBody().toBytes();
-  return cachedV4VerifierBody;
+let cachedV5SlhdsaCds: Uint8Array | null = null;
+export function getCanonicalV5SlhdsaCdsBytes(): Uint8Array {
+  if (!cachedV5SlhdsaCds) cachedV5SlhdsaCds = buildV5SlhdsaCds().toBytes();
+  return cachedV5SlhdsaCds;
 }
 
-let cachedV4CsCdsTail: Uint8Array | null = null;
-export function getCanonicalV4CsCdsTailBytes(): Uint8Array {
-  if (!cachedV4CsCdsTail) cachedV4CsCdsTail = buildV4CsCdsTail().toBytes();
-  return cachedV4CsCdsTail;
+let cachedV5HybridCds: Uint8Array | null = null;
+export function getCanonicalV5HybridCdsBytes(): Uint8Array {
+  if (!cachedV5HybridCds) cachedV5HybridCds = buildV5HybridCds().toBytes();
+  return cachedV5HybridCds;
 }
 
-let cachedV4TxBuilder: Uint8Array | null = null;
-export function getCanonicalV4TxBuilderBytes(): Uint8Array {
-  if (!cachedV4TxBuilder) cachedV4TxBuilder = buildV4TxBuilder().toBytes();
-  return cachedV4TxBuilder;
+let cachedV5CsCdsSighash: Uint8Array | null = null;
+export function getCanonicalV5CsCdsSighashBytes(): Uint8Array {
+  if (!cachedV5CsCdsSighash) cachedV5CsCdsSighash = buildV5CsCdsSighash().toBytes();
+  return cachedV5CsCdsSighash;
 }
 
-/** Assemble a Layer 3 Mode 1 (`cs_cds_tail`) spend_script (94 B agg / 92 B single w/ F = 800). */
-export function buildV4SpendScriptCsCds(params: {
+let cachedV5SighashBuilder: Uint8Array | null = null;
+export function getCanonicalV5SighashBuilderBytes(): Uint8Array {
+  if (!cachedV5SighashBuilder) cachedV5SighashBuilder = buildV5SighashBuilder().toBytes();
+  return cachedV5SighashBuilder;
+}
+
+/** Assemble a unified Layer 3 Mode 1 (`cs_cds_sighash`) spend_script (92 B w/ F = 850). */
+export function buildV5SpendScriptCsCds(params: {
   mid32: Uint8Array;
   sighashType: number;
   secpPk33: Uint8Array;
   fillerBytes: number;
-  aggregating: boolean;
 }): ScriptBuilder {
   if (params.mid32.length !== 32) throw new Error("Expected 32-byte mid32");
   if (!isValidSecp256k1CompressedPubkey(params.secpPk33)) {
@@ -1612,44 +1740,34 @@ export function buildV4SpendScriptCsCds(params: {
   s.data(params.mid32, "MID32");
   s.data(Uint8Array.of(params.sighashType), "HT");
   s.data(params.secpPk33, "SECP_PK");
-  s.data(getCanonicalV4CsCdsTailBytes(), "CS_CDS_TAIL").num(7).op(OP_DEFINE).num(7).op(OP_INVOKE);
-  if (params.aggregating) {
-    s.num(-1).op(OP_EQUALVERIFY);
-  }
+  s.data(getCanonicalV5CsCdsSighashBytes(), "CS_CDS_SIGHASH").num(3).op(OP_DEFINE).num(3).op(OP_INVOKE);
   return s;
 }
 
-/** Assemble a Layer 3 Mode 2 (`tx_builder`, `'HYB-AGG\x01'`) spend_script (359 B agg / 358 B single). */
-export function buildV4SpendScriptTxBuilder(params: {
-  hybAggDigest32: Uint8Array;
+/** Assemble a unified Layer 3 Mode 2 (`sighash_builder`, `'PQV-SH\x05\x00'`) spend_script (310 B). */
+export function buildV5SpendScriptSighashBuilder(params: {
+  sighashDigest32: Uint8Array;
   fillerBytes: number;
-  aggregating: boolean;
 }): ScriptBuilder {
-  if (params.hybAggDigest32.length !== 32) throw new Error("Expected 32-byte hybAggDigest32");
+  if (params.sighashDigest32.length !== 32) throw new Error("Expected 32-byte sighashDigest32");
   const s = new ScriptBuilder();
   if (params.fillerBytes > 0) emitInputFillerCheck(s, params.fillerBytes);
-  if (params.aggregating) {
-    s.num(-1).op(OP_EQUALVERIFY);
-  }
-  // Exact 1-byte tx_flags push: <0x01> (OP_1) or <0x00> (0x01 0x00) for OP_AND width parity
-  s.data(Uint8Array.of(params.aggregating ? 0x01 : 0x00), "TX_FLAGS");
-  s.rawBytes(getCanonicalV4TxBuilderBytes(), "TX_BUILDER");
-  s.data(params.hybAggDigest32, "HYB_AGG_DIGEST").op(OP_EQUALVERIFY);
+  s.rawBytes(getCanonicalV5SighashBuilderBytes(), "SIGHASH_BUILDER");
+  s.data(params.sighashDigest32, "SIGHASH_DIGEST").op(OP_EQUALVERIFY);
   return s;
 }
 
 /**
- * Compute exact 32-byte `'HYB-AGG\x01'` full-transaction commitment digest matching
- * v4 Mode 2 `tx_builder` (316 B, 3-stream SHA256-S16).
+ * Compute exact 32-byte `'PQV-SH\x05\x00'` full-transaction commitment digest matching
+ * v5 Mode 2 `sighash_builder` (270 B, 3-stream SHA256-S16).
  */
-export function computeHybAggV1Digest(
+export function computePqvShV5Digest(
   tx: TransactionBch,
   sourceOutputs: Output[],
-  inputIndex: number,
-  txFlags: 0x00 | 0x01
+  inputIndex: number
 ): Uint8Array {
   if (tx.inputs.length === 0 || tx.outputs.length === 0) {
-    throw new Error("HYB-AGG v1 digest requires at least 1 input and 1 output");
+    throw new Error("PQV-SH v5 digest requires at least 1 input and 1 output");
   }
   if (sourceOutputs.length !== tx.inputs.length) {
     throw new Error(`sourceOutputs length (${sourceOutputs.length}) != tx.inputs length (${tx.inputs.length})`);
@@ -1723,8 +1841,7 @@ export function computeHybAggV1Digest(
   const currIn = tx.inputs[inputIndex];
   return sha256.hash(
     concatBytes(
-      V4_HYB_AGG_DOMAIN,
-      Uint8Array.of(txFlags),
+      V5_SIGHASH_DOMAIN,
       encodeSignedNum2Bin(BigInt(tx.version | 0), 5),
       encodeSignedNum2Bin(BigInt(tx.locktime >>> 0), 5),
       encodeSignedNum2Bin(BigInt(inputIndex), 4),
@@ -1739,69 +1856,66 @@ export function computeHybAggV1Digest(
   );
 }
 
-/** Deterministic reconstruction of Profile A's 169 B `router_a` from public key commitments. */
-export function buildV4RouterAForSpec(spec: VaultSpec): Uint8Array {
+/** Deterministic reconstruction of Profile A's 105 B `router_a` from public key commitments. */
+export function buildV5RouterAForSpec(spec: VaultSpec): Uint8Array {
   if (
-    spec.profile !== "hybrid-v4" ||
+    spec.profile !== "v5-a" ||
+    spec.legs.length !== 1 ||
+    spec.legs[0].kind !== "secp256k1" ||
+    (spec.escapePqKind ?? "slhdsa-128s") !== "slhdsa-128s" ||
+    !spec.escapePkHashHex
+  ) {
+    throw new Error("v5-a requires [secp256k1], escapePqKind=slhdsa-128s, and escapePkHashHex (SHA256(esc_pk))");
+  }
+  const secpPk = validateLegPublic(spec.legs[0]);
+  const escPkSha256 = hexToBytes(spec.escapePkHashHex.trim().replace(/^0x/i, "").toLowerCase());
+  if (escPkSha256.length !== 32) {
+    throw new Error(`v5-a requires 32-byte escapePkHashHex, got ${escPkSha256.length} B`);
+  }
+  return buildV5RouterA({
+    secpPkSha256: sha256.hash(secpPk),
+    escBranchHash32: computeV5BranchHashFromPkSha256(getCanonicalV5SlhdsaCdsBytes(), escPkSha256),
+  }).toBytes();
+}
+
+/** Deterministic reconstruction of Profile B's 69 B branchless `router_b` from public key commitments. */
+export function buildV5RouterBForSpec(spec: VaultSpec): Uint8Array {
+  if (
+    spec.profile !== "v5-b" ||
     spec.legs.length !== 2 ||
     spec.legs[0].kind !== "secp256k1" ||
     spec.legs[1].kind !== "slhdsa-128s" ||
     (spec.escapePqKind ?? "slhdsa-128s") !== "slhdsa-128s" ||
     !spec.escapePkHashHex
   ) {
-    throw new Error("hybrid-v4 requires [secp256k1, slhdsa-128s], escapePqKind=slhdsa-128s, and escapePkHashHex");
+    throw new Error("v5-b requires [secp256k1, slhdsa-128s], escapePqKind=slhdsa-128s, and escapePkHashHex (SHA256(esc_pk))");
   }
   const secpPk = validateLegPublic(spec.legs[0]);
   const slh1Pk = validateLegPublic(spec.legs[1]);
-  const escPkHash32 = hexToBytes(spec.escapePkHashHex.trim().replace(/^0x/i, "").toLowerCase());
-  if (escPkHash32.length !== 32) {
-    throw new Error(`hybrid-v4 requires 32-byte escapePkHashHex, got ${escPkHash32.length} B`);
+  const escPkSha256 = hexToBytes(spec.escapePkHashHex.trim().replace(/^0x/i, "").toLowerCase());
+  if (escPkSha256.length !== 32) {
+    throw new Error(`v5-b requires 32-byte escapePkHashHex, got ${escPkSha256.length} B`);
   }
   const compoundPk66 = buildHybridCompoundPubkey(secpPk, slh1Pk);
-  return buildV4RouterA({
-    compoundPkHash32: hash256(compoundPk66),
-    mainCdsHash32: sha256.hash(getCanonicalV4VerifierBodyBytes()),
-    escPkHash32,
-    escCdsHash32: sha256.hash(getCanonicalHybridSlhdsaCdsBodyBytes()),
-  }).toBytes();
+  const mainBh = computeV5BranchHash(getCanonicalV5HybridCdsBytes(), compoundPk66);
+  const escBh = computeV5BranchHashFromPkSha256(getCanonicalV5SlhdsaCdsBytes(), escPkSha256);
+  return buildV5RouterB(sha256.hash(concatBytes(mainBh, escBh))).toBytes();
 }
 
-/** Deterministic reconstruction of Profile B's 153 B `router_b` from public key commitments. */
-export function buildV4RouterBForSpec(spec: VaultSpec): Uint8Array {
+/** Deterministic reconstruction of Profile C's 62 B fixed-size `router_c` from its 32 B SLH-DSA pubkey. */
+export function buildV5RouterCForSpec(spec: VaultSpec): Uint8Array {
   if (
-    spec.profile !== "hybrid-v4-b" ||
-    spec.legs.length !== 1 ||
-    spec.legs[0].kind !== "secp256k1" ||
-    (spec.escapePqKind ?? "slhdsa-128s") !== "slhdsa-128s" ||
-    !spec.escapePkHashHex
-  ) {
-    throw new Error("hybrid-v4-b requires [secp256k1], escapePqKind=slhdsa-128s, and escapePkHashHex");
-  }
-  const secpPk = validateLegPublic(spec.legs[0]);
-  const escPkHash32 = hexToBytes(spec.escapePkHashHex.trim().replace(/^0x/i, "").toLowerCase());
-  if (escPkHash32.length !== 32) {
-    throw new Error(`hybrid-v4-b requires 32-byte escapePkHashHex, got ${escPkHash32.length} B`);
-  }
-  return buildV4RouterB({
-    secpPkHash32: hash256(secpPk),
-    escPkHash32,
-    escCdsHash32: sha256.hash(getCanonicalHybridSlhdsaCdsBodyBytes()),
-  }).toBytes();
-}
-
-/** Deterministic reconstruction of Profile C's 89 B `router_c` from its 32 B SLH-DSA pubkey. */
-export function buildV4RouterCForSpec(spec: VaultSpec): Uint8Array {
-  if (
-    spec.profile !== "pure-v4-c" ||
+    spec.profile !== "v5-c" ||
     spec.legs.length !== 1 ||
     spec.legs[0].kind !== "slhdsa-128s"
   ) {
-    throw new Error("pure-v4-c requires exactly 1 slhdsa-128s leg");
+    throw new Error("v5-c requires exactly 1 slhdsa-128s leg");
   }
-  return buildV4RouterC({
-    pqPk32: validateLegPublic(spec.legs[0]),
-    pqCdsHash32: sha256.hash(getCanonicalHybridSlhdsaCdsBodyBytes()),
-  }).toBytes();
+  const cBranchHash32 = computeV5BranchHash(
+    getCanonicalV5SlhdsaCdsBytes(),
+    validateLegPublic(spec.legs[0])
+  );
+  return buildV5RouterC(cBranchHash32).toBytes();
 }
 
 // ─── Strict RFC 8554 / SP 800-208 Compact-Loop LMS Verifier (~335 B) ─────────
@@ -2458,45 +2572,45 @@ export function compileUniversalVault(
     const rdmLen = legacyBytes.length;
     expectedScriptSigBytes = minimalPushLen(SLHDSA_SIG_SIZE) + minimalPushLen(rdmLen);
     primaryKeyHex = bytesToHex(pk32);
-  } else if (spec.profile === "hybrid-v4") {
-    const routerA = buildV4RouterAForSpec(spec);
+  } else if (spec.profile === "v5-a") {
+    const routerA = buildV5RouterAForSpec(spec);
     const routerAHash32 = sha256.hash(routerA);
-    builder = buildV4OuterShell(routerAHash32);
+    builder = buildV5OuterShell(routerAHash32);
+    const secpPk = validateLegPublic(spec.legs[0]);
+    const secpPkSha256 = sha256.hash(secpPk);
+    const escPkSha256 = hexToBytes(spec.escapePkHashHex!.trim().replace(/^0x/i, "").toLowerCase());
+
+    usesCsCds = true;
+    fallbackFillerBytes = V5_A_ESCAPE_FILLER_BYTES;
+    expectedScriptSigBytes = V5_A_CLASSICAL_SCRIPTSIG_BYTES;
+    fallbackScriptSigBytes = V5_A_ESCAPE_SCRIPTSIG_BYTES;
+    primaryKeyHex = bytesToHex(sha256.hash(concatBytes(secpPkSha256, escPkSha256)));
+  } else if (spec.profile === "v5-b") {
+    const routerB = buildV5RouterBForSpec(spec);
+    const routerBHash32 = sha256.hash(routerB);
+    builder = buildV5OuterShell(routerBHash32);
     const secpPk = validateLegPublic(spec.legs[0]);
     const slh1Pk = validateLegPublic(spec.legs[1]);
-    const compoundPkHash32 = hash256(buildHybridCompoundPubkey(secpPk, slh1Pk));
-    const escPkHash32 = hexToBytes(spec.escapePkHashHex!.trim().replace(/^0x/i, "").toLowerCase());
+    const compoundPkSha256 = sha256.hash(buildHybridCompoundPubkey(secpPk, slh1Pk));
+    const escPkSha256 = hexToBytes(spec.escapePkHashHex!.trim().replace(/^0x/i, "").toLowerCase());
 
     usesCsCds = true;
-    inputFillerBytes = V4_A_HYBRID_FILLER_BYTES;
-    fallbackFillerBytes = V4_A_ESCAPE_AGG_FILLER_BYTES;
-    expectedScriptSigBytes = V4_A_HYBRID_AGG_SCRIPTSIG_BYTES;
-    fallbackScriptSigBytes = V4_A_ESCAPE_SCRIPTSIG_BYTES;
-    primaryKeyHex = bytesToHex(hash256(concatBytes(compoundPkHash32, escPkHash32)));
-  } else if (spec.profile === "hybrid-v4-b") {
-    const routerB = buildV4RouterBForSpec(spec);
-    const routerBHash32 = sha256.hash(routerB);
-    builder = buildV4OuterShell(routerBHash32);
-    const secpPk = validateLegPublic(spec.legs[0]);
-    const secpPkHash32 = hash256(secpPk);
-    const escPkHash32 = hexToBytes(spec.escapePkHashHex!.trim().replace(/^0x/i, "").toLowerCase());
-
-    usesCsCds = true;
-    fallbackFillerBytes = V4_B_ESCAPE_AGG_FILLER_BYTES;
-    expectedScriptSigBytes = V4_B_CLASSICAL_SCRIPTSIG_BYTES;
-    fallbackScriptSigBytes = V4_B_ESCAPE_SCRIPTSIG_BYTES;
-    primaryKeyHex = bytesToHex(hash256(concatBytes(secpPkHash32, escPkHash32)));
-  } else if (spec.profile === "pure-v4-c") {
-    const routerC = buildV4RouterCForSpec(spec);
+    inputFillerBytes = V5_B_HYBRID_FILLER_BYTES;
+    fallbackFillerBytes = V5_B_ESCAPE_FILLER_BYTES;
+    expectedScriptSigBytes = V5_B_HYBRID_SCRIPTSIG_BYTES;
+    fallbackScriptSigBytes = V5_B_ESCAPE_SCRIPTSIG_BYTES;
+    primaryKeyHex = bytesToHex(sha256.hash(concatBytes(compoundPkSha256, escPkSha256)));
+  } else if (spec.profile === "v5-c") {
+    const routerC = buildV5RouterCForSpec(spec);
     const routerCHash32 = sha256.hash(routerC);
-    builder = buildV4OuterShell(routerCHash32);
+    builder = buildV5OuterShell(routerCHash32);
     const slhPk32 = validateLegPublic(spec.legs[0]);
 
     usesCsCds = true;
-    inputFillerBytes = V4_C_CS_CDS_FILLER_BYTES;
-    fallbackFillerBytes = V4_C_ESCAPE_AGG_FILLER_BYTES;
-    expectedScriptSigBytes = V4_C_CS_CDS_AGG_SCRIPTSIG_BYTES;
-    fallbackScriptSigBytes = V4_C_ESCAPE_SCRIPTSIG_BYTES;
+    inputFillerBytes = V5_C_CS_CDS_FILLER_BYTES;
+    fallbackFillerBytes = V5_C_ESCAPE_FILLER_BYTES;
+    expectedScriptSigBytes = V5_C_CS_CDS_SCRIPTSIG_BYTES;
+    fallbackScriptSigBytes = V5_C_ESCAPE_SCRIPTSIG_BYTES;
     primaryKeyHex = bytesToHex(slhPk32);
   } else if (spec.profile === "hybrid" || spec.profile === "hybrid-escape") {
     const pq1Kind = spec.legs[1]?.kind as PqLegKind;

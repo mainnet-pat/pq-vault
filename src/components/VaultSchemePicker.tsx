@@ -556,17 +556,17 @@ export function VaultSchemePicker({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChangeProfile("hybrid-v4")}
-              aria-pressed={profile === "hybrid-v4"}
+              onClick={() => onChangeProfile("v5-a")}
+              aria-pressed={profile === "v5-a"}
               className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-                profile === "hybrid-v4"
+                profile === "v5-a"
                   ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
                   : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
               }`}
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                  profile === "hybrid-v4"
+                  profile === "v5-a"
                     ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
                     : "border-[#C8C0B2] bg-white text-transparent"
                 }`}
@@ -576,63 +576,19 @@ export function VaultSchemePicker({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[#17202A]">
-                    Hybrid v4 Router A ((secp0 AND slh1) OR slh2)
-                  </span>
-                  <span className="shrink-0 rounded-full border border-[#C5D9E6] bg-[#EBF2F6] px-2.5 py-0.5 text-xs font-semibold text-[#1D4E6B]">
-                    Aggregating
-                  </span>
-                </div>
-                <p className="text-xs leading-relaxed text-[#52606D]">
-                  57 B outer shell + 169 B router_a with 59 B cross-input followers (~880 UTXOs per 100 KB TX),
-                  12 B cs_cds_tail hybrid spends, and 0-SigCheck HYB-AGG Q-Day escape.
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
-                    59 B followers (~880 in/TX)
-                  </span>
-                  <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
-                    0-CS HYB-AGG escape
-                  </span>
-                </div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => onChangeProfile("hybrid-v4-b")}
-              aria-pressed={profile === "hybrid-v4-b"}
-              className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-                profile === "hybrid-v4-b"
-                  ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
-                  : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
-              }`}
-            >
-              <span
-                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                  profile === "hybrid-v4-b"
-                    ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
-                    : "border-[#C8C0B2] bg-white text-transparent"
-                }`}
-              >
-                <Check className="h-3.5 w-3.5 stroke-[3]" />
-              </span>
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-[#17202A]">
-                    Hybrid v4 Router B (Schnorr OR slh)
+                    v5 Profile A — Classical + PQ Escape (secp0 OR slh)
                   </span>
                   <span className="shrink-0 rounded-full border border-[#E7D3B3] bg-[#FBF3E7] px-2.5 py-0.5 text-xs font-semibold text-[#8A5A2B]">
-                    315 B Classical
+                    271 B Classical
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#52606D]">
-                  57 B outer shell + 153 B router_b with 315 B daily Schnorr spends, 59 B followers
-                  (~995 UTXOs/TX), and a hidden 0-SigCheck HYB-AGG SLH-DSA Q-Day escape (never reveals secp_pk).
+                  62 B shell + 105 B router_a with 271 B daily Schnorr spends, 64 B followers
+                  (~945 UTXOs/TX), and a hidden 0-SigCheck PQV-SH SLH-DSA Q-Day escape (never reveals secp_pk).
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
-                    315 B leader + 59 B followers
+                    271 B leader + 64 B followers
                   </span>
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
                     Mempool-safe PQ escape
@@ -644,17 +600,17 @@ export function VaultSchemePicker({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChangeProfile("pure-v4-c")}
-              aria-pressed={profile === "pure-v4-c"}
+              onClick={() => onChangeProfile("v5-b")}
+              aria-pressed={profile === "v5-b"}
               className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-                profile === "pure-v4-c"
+                profile === "v5-b"
                   ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
                   : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
               }`}
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                  profile === "pure-v4-c"
+                  profile === "v5-b"
                     ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
                     : "border-[#C8C0B2] bg-white text-transparent"
                 }`}
@@ -664,22 +620,66 @@ export function VaultSchemePicker({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[#17202A]">
-                    Pure PQ v4 Router C (SLH-DSA Only)
+                    v5 Profile B — Hybrid + Cold Backup ((secp0 AND slh1) OR slh2)
+                  </span>
+                  <span className="shrink-0 rounded-full border border-[#C5D9E6] bg-[#EBF2F6] px-2.5 py-0.5 text-xs font-semibold text-[#1D4E6B]">
+                    Aggregating
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-[#52606D]">
+                  62 B shell + 69 B branchless router_b with 64 B followers (~855 UTXOs/TX),
+                  safe address reuse, 12 B cs_cds_sighash hybrid spends, and 0-SigCheck PQV-SH escape.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
+                    64 B followers (~855 in/TX)
+                  </span>
+                  <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
+                    Safe with address reuse
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onChangeProfile("v5-c")}
+              aria-pressed={profile === "v5-c"}
+              className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
+                profile === "v5-c"
+                  ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
+                  : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
+              }`}
+            >
+              <span
+                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                  profile === "v5-c"
+                    ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
+                    : "border-[#C8C0B2] bg-white text-transparent"
+                }`}
+              >
+                <Check className="h-3.5 w-3.5 stroke-[3]" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#17202A]">
+                    v5 Profile C — Pure PQ Endgame (SLH-DSA Only)
                   </span>
                   <span className="shrink-0 rounded-full border border-[#BCE0CF] bg-[#E7F4EE] px-2.5 py-0.5 text-xs font-semibold text-[#1B6B4F]">
                     Zero secp256k1
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#52606D]">
-                  57 B outer shell + 89 B router_c with zero secp256k1 keys at rest, 59 B followers
-                  (~880 UTXOs/TX via ephemeral cs_cds_tail), and 0-SigCheck HYB-AGG mode.
+                  62 B shell + 62 B fixed-size router_c with zero secp256k1 keys at rest, 64 B followers
+                  (~855 UTXOs/TX via ephemeral cs_cds_sighash), and 0-SigCheck PQV-SH mode (~247 in/TX).
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
-                    89 B router + 59 B followers
+                    62 B router + 64 B followers
                   </span>
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
-                    0-CS HYB-AGG mode
+                    0-CS PQV-SH mode
                   </span>
                 </div>
               </div>
