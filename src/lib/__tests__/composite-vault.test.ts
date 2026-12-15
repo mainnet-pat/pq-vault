@@ -19,13 +19,13 @@ import {
   buildBlankHybridEscapeBitauthTemplate,
   buildHybridBitauthTemplate,
   buildHybridEscapeBitauthTemplate,
-  buildV5RouterABitauthTemplate,
-  buildV5RouterBBitauthTemplate,
-  buildV5RouterCBitauthTemplate,
+  buildV7RouterABitauthTemplate,
+  buildV7RouterBBitauthTemplate,
+  buildV7RouterCBitauthTemplate,
   buildVaultBitauthTemplate,
 } from "../vault/bitauth-template";
 import { decodeAddress } from "../bch/cashaddr";
-import { slhdsaKeygenSeeded, slhdsaSign } from "../crypto/slhdsa128s";
+import { slhdsaKeygenSeeded, slhdsaSign, slhdsaSignMessage } from "../crypto/slhdsa128s";
 import {
   bchSchnorrSign,
   encodeHybridSchnorrCompoundSig,
@@ -66,40 +66,40 @@ import {
   HYBRID_VERIFIER_BODY_BYTES,
   HYBRID_VERIFIER_BODY_SHA256,
   type PqLegKind,
-  V5_A_CLASSICAL_SCRIPTSIG_BYTES,
-  V5_A_ESCAPE_SCRIPTSIG_BYTES,
-  V5_AGG_LEADER_SEQUENCE,
-  V5_B_ESCAPE_SCRIPTSIG_BYTES,
-  V5_B_HYBRID_SCRIPTSIG_BYTES,
-  V5_C_CS_CDS_SCRIPTSIG_BYTES,
-  V5_C_ESCAPE_SCRIPTSIG_BYTES,
-  V5_CS_CDS_SIGHASH_BYTES,
-  V5_CS_CDS_SIGHASH_SHA256,
-  V5_FOLLOWER_SCRIPTSIG_BYTES,
-  V5_HYBRID_CDS_BYTES,
-  V5_HYBRID_CDS_PREFIX_BYTES,
-  V5_HYBRID_CDS_PREFIX_SHA256,
-  V5_HYBRID_CDS_SHA256,
-  V5_ROUTER_A_BYTES,
-  V5_ROUTER_B_BYTES,
-  V5_ROUTER_C_BYTES,
-  V5_S16_FLUSH_BYTES,
-  V5_S16_FLUSH_SHA256,
-  V5_SHELL_BYTES,
-  V5_SHELL_PREFIX_HEX,
-  V5_SHELL_SUFFIX_HEX,
-  V5_SIGHASH_BUILDER_BYTES,
-  V5_SIGHASH_BUILDER_SHA256,
-  V5_SLHDSA_CDS_BYTES,
-  V5_SLHDSA_CDS_CORE_BYTES,
-  V5_SLHDSA_CDS_CORE_SHA256,
-  V5_SLHDSA_CDS_SHA256,
-  V5_SLHDSA_INIT_BYTES,
-  V5_SLHDSA_INIT_SHA256,
-  V5_TOK_IN_PREFIX_BYTES,
-  V5_TOK_IN_PREFIX_SHA256,
-  V5_TOK_OUT_PREFIX_BYTES,
-  V5_TOK_OUT_PREFIX_SHA256,
+  V7_A_CLASSICAL_SCRIPTSIG_BYTES,
+  V7_A_ESCAPE_SCRIPTSIG_BYTES,
+  V7_AGG_LEADER_SEQUENCE,
+  V7_B_ESCAPE_SCRIPTSIG_BYTES,
+  V7_B_HYBRID_SCRIPTSIG_BYTES,
+  V7_C_CS_CDS_SCRIPTSIG_BYTES,
+  V7_C_ESCAPE_SCRIPTSIG_BYTES,
+  V7_CS_CDS_SIGHASH_BYTES,
+  V7_CS_CDS_SIGHASH_SHA256,
+  V7_FOLLOWER_SCRIPTSIG_BYTES,
+  V7_HYBRID_CDS_BYTES,
+  V7_HYBRID_CDS_PREFIX_BYTES,
+  V7_HYBRID_CDS_PREFIX_SHA256,
+  V7_HYBRID_CDS_SHA256,
+  V7_ROUTER_A_BYTES,
+  V7_ROUTER_B_BYTES,
+  V7_ROUTER_C_BYTES,
+  V7_S16_FLUSH_BYTES,
+  V7_S16_FLUSH_SHA256,
+  V7_SHELL_BYTES,
+  V7_SHELL_PREFIX_HEX,
+  V7_SHELL_SUFFIX_HEX,
+  V7_SIGHASH_BUILDER_BYTES,
+  V7_SIGHASH_BUILDER_SHA256,
+  V7_SLHDSA_CDS_BYTES,
+  V7_SLHDSA_CDS_CORE_BYTES,
+  V7_SLHDSA_CDS_CORE_SHA256,
+  V7_SLHDSA_CDS_SHA256,
+  V7_SLHDSA_INIT_BYTES,
+  V7_SLHDSA_INIT_SHA256,
+  V7_TOK_IN_PREFIX_BYTES,
+  V7_TOK_IN_PREFIX_SHA256,
+  V7_TOK_OUT_PREFIX_BYTES,
+  V7_TOK_OUT_PREFIX_SHA256,
   type VaultSpec,
   buildHybridEscapeBuilder,
   buildHybridPrefix,
@@ -109,19 +109,19 @@ import {
   buildHybridVerifierBody,
   buildP2sh32ScriptSig,
   buildUniversalCompoundPubkey,
-  buildV5CsCdsSighash,
-  buildV5HybridCds,
-  buildV5HybridCdsPrefix,
-  buildV5RouterAForSpec,
-  buildV5RouterBForSpec,
-  buildV5RouterCForSpec,
-  buildV5S16Flush,
-  buildV5SighashBuilder,
-  buildV5SlhdsaCds,
-  buildV5SlhdsaCdsCore,
-  buildV5SlhdsaInit,
-  buildV5TokInPrefix,
-  buildV5TokOutPrefix,
+  buildV7CsCdsSighash,
+  buildV7HybridCds,
+  buildV7HybridCdsPrefix,
+  buildV7RouterAForSpec,
+  buildV7RouterBForSpec,
+  buildV7RouterCForSpec,
+  buildV7S16Flush,
+  buildV7SighashBuilder,
+  buildV7SlhdsaCds,
+  buildV7SlhdsaCdsCore,
+  buildV7SlhdsaInit,
+  buildV7TokInPrefix,
+  buildV7TokOutPrefix,
   compileUniversalVault,
   computeUniversalEscapePkHash32,
   estimateComposition,
@@ -131,6 +131,8 @@ import {
   getCanonicalHybridSlhdsaCdsBodyBytes,
   getCanonicalHybridVerifierBodyBytes,
   getCanonicalPqCdsBodyBytes,
+  getCanonicalV7SlhdsaCdsBytes,
+  tagV7SlhdsaPubkey33,
 } from "../vault/composite-script";
 import { encodeScriptNum } from "../vault/opcodes";
 import {
@@ -2138,32 +2140,91 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     }
   }, 60_000);
 
-  it("verifies v5.0 canonical SHA256 module pins and Profiles A, B, C (62 B shell, nSequence 0xA followers, Bitauth parity, Mode 1/2 aggregation, privacy, tamper checks, Backup v3) on BCH_2026_05 VM", async () => {
-    // 1. Canonical SHA-256 verification for all 10 v5 parameter-free modules
+  it("verifies v7.0 canonical SHA256 module pins, golden vault-profiles vectors, and Profiles A, B, C (62 B shell, 0x08-tagged 33 B SLH-DSA keys, nSequence 0xA followers, Bitauth parity, Mode 1/2 aggregation, privacy, tamper checks, Backup v3) on BCH_2026_05 VM", async () => {
+    // 1. Canonical SHA-256 verification for all 10 v7 single-owner parameter-free modules
     const modulePins: Array<[Uint8Array, number, string]> = [
-      [buildV5CsCdsSighash().toBytes(), V5_CS_CDS_SIGHASH_BYTES, V5_CS_CDS_SIGHASH_SHA256],
-      [buildV5HybridCdsPrefix().toBytes(), V5_HYBRID_CDS_PREFIX_BYTES, V5_HYBRID_CDS_PREFIX_SHA256],
-      [buildV5SlhdsaInit().toBytes(), V5_SLHDSA_INIT_BYTES, V5_SLHDSA_INIT_SHA256],
-      [buildV5SlhdsaCdsCore().toBytes(), V5_SLHDSA_CDS_CORE_BYTES, V5_SLHDSA_CDS_CORE_SHA256],
-      [buildV5SlhdsaCds().toBytes(), V5_SLHDSA_CDS_BYTES, V5_SLHDSA_CDS_SHA256],
-      [buildV5HybridCds().toBytes(), V5_HYBRID_CDS_BYTES, V5_HYBRID_CDS_SHA256],
-      [buildV5S16Flush().toBytes(), V5_S16_FLUSH_BYTES, V5_S16_FLUSH_SHA256],
-      [buildV5TokInPrefix().toBytes(), V5_TOK_IN_PREFIX_BYTES, V5_TOK_IN_PREFIX_SHA256],
-      [buildV5TokOutPrefix().toBytes(), V5_TOK_OUT_PREFIX_BYTES, V5_TOK_OUT_PREFIX_SHA256],
-      [buildV5SighashBuilder().toBytes(), V5_SIGHASH_BUILDER_BYTES, V5_SIGHASH_BUILDER_SHA256],
+      [buildV7CsCdsSighash().toBytes(), V7_CS_CDS_SIGHASH_BYTES, V7_CS_CDS_SIGHASH_SHA256],
+      [buildV7HybridCdsPrefix().toBytes(), V7_HYBRID_CDS_PREFIX_BYTES, V7_HYBRID_CDS_PREFIX_SHA256],
+      [buildV7SlhdsaInit().toBytes(), V7_SLHDSA_INIT_BYTES, V7_SLHDSA_INIT_SHA256],
+      [buildV7SlhdsaCdsCore().toBytes(), V7_SLHDSA_CDS_CORE_BYTES, V7_SLHDSA_CDS_CORE_SHA256],
+      [buildV7SlhdsaCds().toBytes(), V7_SLHDSA_CDS_BYTES, V7_SLHDSA_CDS_SHA256],
+      [buildV7HybridCds().toBytes(), V7_HYBRID_CDS_BYTES, V7_HYBRID_CDS_SHA256],
+      [buildV7S16Flush().toBytes(), V7_S16_FLUSH_BYTES, V7_S16_FLUSH_SHA256],
+      [buildV7TokInPrefix().toBytes(), V7_TOK_IN_PREFIX_BYTES, V7_TOK_IN_PREFIX_SHA256],
+      [buildV7TokOutPrefix().toBytes(), V7_TOK_OUT_PREFIX_BYTES, V7_TOK_OUT_PREFIX_SHA256],
+      [buildV7SighashBuilder().toBytes(), V7_SIGHASH_BUILDER_BYTES, V7_SIGHASH_BUILDER_SHA256],
     ];
     for (const [bytes, expectedLen, expectedSha] of modulePins) {
       expect(bytes.length).toBe(expectedLen);
       expect(bytesToHex(sha256.hash(bytes))).toBe(expectedSha);
     }
 
+    // 1b. Exact byte-for-byte parity against frozen reference vectors/vault-profiles.json
+    const refSecpPkHex = "03984a6efac1f97999f7edf40980953a6feaed550d96ecc8f6abdd36e4f6ba5a0f";
+    const refMainPq32Hex = "55381371e0c5dd58a355338b4a723a17ad9bc244f1e125a33a7578bea251a360";
+    const refEscPq32Hex = "ddce63953bdecde16195284ff80d41562066b975423439cff1a389d415f882b5";
+    const refEscTaggedShaHex = bytesToHex(sha256.hash(tagV7SlhdsaPubkey33(hexToBytes(refEscPq32Hex))));
+
+    const refSpecA: VaultSpec = {
+      profile: "v7-a",
+      legs: [{ kind: "secp256k1", pubkeyHex: refSecpPkHex }],
+      escapePqKind: "slhdsa-128s",
+      escapePkHashHex: refEscTaggedShaHex,
+    };
+    const refSpecB: VaultSpec = {
+      profile: "v7-b",
+      legs: [
+        { kind: "secp256k1", pubkeyHex: refSecpPkHex },
+        { kind: "slhdsa-128s", pubkeyHex: refMainPq32Hex },
+      ],
+      escapePqKind: "slhdsa-128s",
+      escapePkHashHex: refEscTaggedShaHex,
+    };
+    const refSpecC: VaultSpec = {
+      profile: "v7-c",
+      legs: [{ kind: "slhdsa-128s", pubkeyHex: refMainPq32Hex }],
+    };
+
+    expect(bytesToHex(buildV7RouterAForSpec(refSpecA))).toBe(
+      "7682886376a8200af1ef689e9c2861fadba61bf3323585d0b0da019476e8081e2b1f88aa0de7d588ad67765189a85279a87ea820f72813a565e343a0fb02c144f8506cd5d0c28dab30e14c44074f9b691a3f7d0788765289a8c0c87ec0c955807e7c518a69528a6851"
+    );
+    expect(compileUniversalVault(refSpecA, "bitcoincash").redeemScriptHex).toBe(
+      "748c6376a8202c3c0d53e28428191aba853e097534efecd8e784b22868583880650378ce7b21880089008a67c06576c76bcb01188e60975a9c666c6c8768"
+    );
+    expect(compileUniversalVault(refSpecA, "bitcoincash").lockingScriptHex).toBe(
+      "aa20b1eaaafdb7fdbb3857fc9be7663ea2bdaf4f4092f9efff7cd4e915d58b7dec8287"
+    );
+    expect(compileUniversalVault({ ...refSpecA, lockingType: "p2sh20" }, "bitcoincash").lockingScriptHex).toBe(
+      "a914595944856b0e94b5b284180002142ae939bf1db287"
+    );
+
+    expect(bytesToHex(buildV7RouterBForSpec(refSpecB))).toBe(
+      "765189a85479a87ea87b7682887a7ea8204733ce9099f553f33bdb49142e1af81373462994d4d91137155363fd4f3db39588765289a8c0c87ec0c955807e7c518a69528a51"
+    );
+    expect(compileUniversalVault(refSpecB, "bitcoincash").lockingScriptHex).toBe(
+      "aa20a65966cf15f3580ebf39a9af47795e3fd1b2007d2bd8be3016b0ab113d54331f87"
+    );
+    expect(compileUniversalVault({ ...refSpecB, lockingType: "p2sh20" }, "bitcoincash").lockingScriptHex).toBe(
+      "a914877634df990e8e3772c2a35d134702180eeeb75387"
+    );
+
+    expect(bytesToHex(buildV7RouterCForSpec(refSpecC))).toBe(
+      "765189a85279a87ea820169ee744c40878d5752519aa809765492b7feab4eab65e533bdb8ab56e2ebb9688765289a8c0c87ec0c955807e7c518a69528a51"
+    );
+    expect(compileUniversalVault(refSpecC, "bitcoincash").lockingScriptHex).toBe(
+      "aa20c89c1b607d17ddfe13c44c4d998dc305790340a289d34e5027b1e63f3c6797f387"
+    );
+    expect(compileUniversalVault({ ...refSpecC, lockingType: "p2sh20" }, "bitcoincash").lockingScriptHex).toBe(
+      "a914af9e7277db494cad26e90a536fedd8b583978b2787"
+    );
+
     const rootSeed64 = deriveBip39Seed64FromMnemonic(
       "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
-      "v5-profiles-abc-suite"
+      "v7-profiles-abc-suite"
     );
     const tokenDest = "bitcoincash:zqqxuuuszlw7rfq9f4ewyyykkxp084lsfyuzxg4h3k";
 
-    const makeV5Utxos = (
+    const makeV7Utxos = (
       derived: ReturnType<typeof deriveDeterministicVault>,
       tag: string,
       count: number,
@@ -2190,22 +2251,22 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
         ...(idx === 1 ? { token: { amount: "5000", category: catHex } } : {}),
       }));
 
-    // ─── Profile A (`v5-a`: secp0 OR slh, 105 B router_a, scheme 104') ────────
+    // ─── Profile A (`v7-a`: secp0 OR 0x08-tagged slh, 105 B router_a, scheme 104') ───
     const derivedA = deriveDeterministicVault({
       rootSeed64,
       index: 0,
       network: "mainnet",
-      version: "v5-a",
+      version: "v7-a",
       sourceMode: "pq-mnemonic",
       quantumSafe: true,
     });
     expect(derivedA.record.derivationPath).toBe("m/20561'/145'/0'/104'/0'/0'");
     expect(derivedA.record.migrationDerivationPath).toBe("m/20561'/145'/0'/104'/0'/0'/1'");
-    expect(derivedA.record.redeemScriptBytes).toBe(V5_SHELL_BYTES);
-    expect(derivedA.record.redeemScriptHex.startsWith(V5_SHELL_PREFIX_HEX)).toBe(true);
-    expect(derivedA.record.redeemScriptHex.endsWith(V5_SHELL_SUFFIX_HEX)).toBe(true);
-    const routerA = buildV5RouterAForSpec(derivedA.record.spec);
-    expect(routerA.length).toBe(V5_ROUTER_A_BYTES);
+    expect(derivedA.record.redeemScriptBytes).toBe(V7_SHELL_BYTES);
+    expect(derivedA.record.redeemScriptHex.startsWith(V7_SHELL_PREFIX_HEX)).toBe(true);
+    expect(derivedA.record.redeemScriptHex.endsWith(V7_SHELL_SUFFIX_HEX)).toBe(true);
+    const routerA = buildV7RouterAForSpec(derivedA.record.spec);
+    expect(routerA.length).toBe(V7_ROUTER_A_BYTES);
     const aSecpPkHex = derivedA.record.spec.legs[0].pubkeyHex;
     expect(bytesToHex(routerA)).not.toContain(aSecpPkHex);
     const aEscLeg = derivedA.legSecrets[1];
@@ -2218,12 +2279,12 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
         rootSeed64,
         index: 0,
         network: "mainnet",
-        version: "v5-a",
+        version: "v7-a",
         lockingType,
         sourceMode: "pq-mnemonic",
         quantumSafe: true,
       });
-      const tpl = buildV5RouterABitauthTemplate({
+      const tpl = buildV7RouterABitauthTemplate({
         secp256k1Pubkey33Hex: v.record.spec.legs[0].pubkeyHex,
         escapePkHashHex: v.record.spec.escapePkHashHex,
         lockingType,
@@ -2238,7 +2299,7 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     }
 
     const aClassicalAgg = buildAndSignVaultSpend({
-      utxos: makeV5Utxos(derivedA, "v5a", 12, "hybrid", "31".repeat(32)),
+      utxos: makeV7Utxos(derivedA, "v7a", 12, "hybrid", "31".repeat(32)),
       recipientAddress: tokenDest,
       bchAmountSat: 0n,
       sendMaxBch: true,
@@ -2248,14 +2309,14 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
       prefix: "bitcoincash",
     });
     expect(aClassicalAgg.libauthVerification.standardValid).toBe(true);
-    expect(aClassicalAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V5_A_CLASSICAL_SCRIPTSIG_BYTES);
+    expect(aClassicalAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V7_A_CLASSICAL_SCRIPTSIG_BYTES);
     for (let k = 1; k < 12; k++) {
-      expect(aClassicalAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V5_FOLLOWER_SCRIPTSIG_BYTES);
+      expect(aClassicalAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V7_FOLLOWER_SCRIPTSIG_BYTES);
     }
     expect(aClassicalAgg.sizeBytes).toBeLessThan(1_700);
 
     const aEscapeAgg = buildAndSignVaultSpend({
-      utxos: makeV5Utxos(derivedA, "v5a", 12, "migration-escape", "32".repeat(32)),
+      utxos: makeV7Utxos(derivedA, "v7a", 12, "migration-escape", "32".repeat(32)),
       recipientAddress: tokenDest,
       bchAmountSat: 0n,
       sendMaxBch: true,
@@ -2266,25 +2327,25 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     });
     expect(aEscapeAgg.libauthVerification.standardValid).toBe(true);
     expect(aEscapeAgg.inputs[0].vmMetrics.signatureCheckCount).toBe(0);
-    expect(aEscapeAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V5_A_ESCAPE_SCRIPTSIG_BYTES);
+    expect(aEscapeAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V7_A_ESCAPE_SCRIPTSIG_BYTES);
     expect(aEscapeAgg.rawHex).not.toContain(aSecpPkHex);
     for (let k = 1; k < 12; k++) {
-      expect(aEscapeAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V5_FOLLOWER_SCRIPTSIG_BYTES);
+      expect(aEscapeAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V7_FOLLOWER_SCRIPTSIG_BYTES);
     }
 
-    // ─── Profile B (`v5-b`: (secp0 AND slh1) OR slh2, 69 B branchless router_b, scheme 105') ───
+    // ─── Profile B (`v7-b`: (secp0 AND slh1) OR slh2, 69 B branchless router_b, scheme 105') ───
     const derivedB = deriveDeterministicVault({
       rootSeed64,
       index: 0,
       network: "mainnet",
-      version: "v5-b",
+      version: "v7-b",
       sourceMode: "pq-mnemonic",
       quantumSafe: true,
     });
     expect(derivedB.record.derivationPath).toBe("m/20561'/145'/0'/105'/0'/0'");
     expect(derivedB.record.migrationDerivationPath).toBe("m/20561'/145'/0'/105'/0'/0'/2'");
-    expect(derivedB.record.redeemScriptBytes).toBe(V5_SHELL_BYTES);
-    expect(buildV5RouterBForSpec(derivedB.record.spec).length).toBe(V5_ROUTER_B_BYTES);
+    expect(derivedB.record.redeemScriptBytes).toBe(V7_SHELL_BYTES);
+    expect(buildV7RouterBForSpec(derivedB.record.spec).length).toBe(V7_ROUTER_B_BYTES);
     const bEscLeg = derivedB.legSecrets[2];
     if (!("external" in bEscLeg) && bEscLeg.kind === "slhdsa-128s") {
       expect(JSON.stringify(derivedB.record)).not.toContain(bytesToHex(bEscLeg.pubkey32));
@@ -2295,12 +2356,12 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
         rootSeed64,
         index: 0,
         network: "mainnet",
-        version: "v5-b",
+        version: "v7-b",
         lockingType,
         sourceMode: "pq-mnemonic",
         quantumSafe: true,
       });
-      const tpl = buildV5RouterBBitauthTemplate({
+      const tpl = buildV7RouterBBitauthTemplate({
         secp256k1Pubkey33Hex: v.record.spec.legs[0].pubkeyHex,
         slhdsaPubkey32Hex: v.record.spec.legs[1].pubkeyHex,
         escapePkHashHex: v.record.spec.escapePkHashHex,
@@ -2316,7 +2377,7 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     }
 
     const bHybridAgg = buildAndSignVaultSpend({
-      utxos: makeV5Utxos(derivedB, "v5b", 12, "hybrid", "41".repeat(32)),
+      utxos: makeV7Utxos(derivedB, "v7b", 12, "hybrid", "41".repeat(32)),
       recipientAddress: tokenDest,
       bchAmountSat: 0n,
       sendMaxBch: true,
@@ -2326,13 +2387,13 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
       prefix: "bitcoincash",
     });
     expect(bHybridAgg.libauthVerification.standardValid).toBe(true);
-    expect(bHybridAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V5_B_HYBRID_SCRIPTSIG_BYTES);
+    expect(bHybridAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V7_B_HYBRID_SCRIPTSIG_BYTES);
     for (let k = 1; k < 12; k++) {
-      expect(bHybridAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V5_FOLLOWER_SCRIPTSIG_BYTES);
+      expect(bHybridAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V7_FOLLOWER_SCRIPTSIG_BYTES);
     }
 
     const bEscapeAgg = buildAndSignVaultSpend({
-      utxos: makeV5Utxos(derivedB, "v5b", 12, "migration-escape", "42".repeat(32)),
+      utxos: makeV7Utxos(derivedB, "v7b", 12, "migration-escape", "42".repeat(32)),
       recipientAddress: tokenDest,
       bchAmountSat: 0n,
       sendMaxBch: true,
@@ -2343,31 +2404,31 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     });
     expect(bEscapeAgg.libauthVerification.standardValid).toBe(true);
     expect(bEscapeAgg.inputs[0].vmMetrics.signatureCheckCount).toBe(0);
-    expect(bEscapeAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V5_B_ESCAPE_SCRIPTSIG_BYTES);
+    expect(bEscapeAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V7_B_ESCAPE_SCRIPTSIG_BYTES);
     for (let k = 1; k < 12; k++) {
-      expect(bEscapeAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V5_FOLLOWER_SCRIPTSIG_BYTES);
+      expect(bEscapeAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V7_FOLLOWER_SCRIPTSIG_BYTES);
     }
 
-    // ─── Profile C (`v5-c`: Pure SLH-DSA-128s, 62 B router_c, scheme 4') ─────
+    // ─── Profile C (`v7-c`: Pure 0x08-tagged SLH-DSA-128s, 62 B router_c, scheme 4') ───
     const derivedC = deriveDeterministicVault({
       rootSeed64,
       index: 0,
       network: "mainnet",
-      version: "v5-c",
+      version: "v7-c",
       sourceMode: "pq-mnemonic",
       quantumSafe: true,
     });
     expect(derivedC.record.derivationPath).toBe("m/20561'/145'/0'/4'/0'/0'");
     expect(derivedC.record.migrationDerivationPath).toBeUndefined();
-    expect(derivedC.record.redeemScriptBytes).toBe(V5_SHELL_BYTES);
-    expect(buildV5RouterCForSpec(derivedC.record.spec).length).toBe(V5_ROUTER_C_BYTES);
+    expect(derivedC.record.redeemScriptBytes).toBe(V7_SHELL_BYTES);
+    expect(buildV7RouterCForSpec(derivedC.record.spec).length).toBe(V7_ROUTER_C_BYTES);
 
     const watchedC = createWatchOnlyVault({
       pubkey32Hex: derivedC.record.spec.legs[0].pubkeyHex,
       network: "mainnet",
-      version: "v5-c",
+      version: "v7-c",
     });
-    expect(watchedC.version).toBe("v5-c");
+    expect(watchedC.version).toBe("v7-c");
     expect(watchedC.cashAddr).toBe(derivedC.record.cashAddr);
 
     for (const lockingType of ["p2sh32", "p2sh20"] as const) {
@@ -2375,12 +2436,12 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
         rootSeed64,
         index: 0,
         network: "mainnet",
-        version: "v5-c",
+        version: "v7-c",
         lockingType,
         sourceMode: "pq-mnemonic",
         quantumSafe: true,
       });
-      const tpl = buildV5RouterCBitauthTemplate({
+      const tpl = buildV7RouterCBitauthTemplate({
         slhdsaPubkey32Hex: v.record.spec.legs[0].pubkeyHex,
         lockingType,
       });
@@ -2394,7 +2455,7 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     }
 
     const cCsCdsAgg = buildAndSignVaultSpend({
-      utxos: makeV5Utxos(derivedC, "v5c", 12, "hybrid", "51".repeat(32)),
+      utxos: makeV7Utxos(derivedC, "v7c", 12, "hybrid", "51".repeat(32)),
       recipientAddress: tokenDest,
       bchAmountSat: 0n,
       sendMaxBch: true,
@@ -2404,13 +2465,13 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
       prefix: "bitcoincash",
     });
     expect(cCsCdsAgg.libauthVerification.standardValid).toBe(true);
-    expect(cCsCdsAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V5_C_CS_CDS_SCRIPTSIG_BYTES);
+    expect(cCsCdsAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V7_C_CS_CDS_SCRIPTSIG_BYTES);
     for (let k = 1; k < 12; k++) {
-      expect(cCsCdsAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V5_FOLLOWER_SCRIPTSIG_BYTES);
+      expect(cCsCdsAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V7_FOLLOWER_SCRIPTSIG_BYTES);
     }
 
     const cSighashAgg = buildAndSignVaultSpend({
-      utxos: makeV5Utxos(derivedC, "v5c", 12, "migration-escape", "52".repeat(32)),
+      utxos: makeV7Utxos(derivedC, "v7c", 12, "migration-escape", "52".repeat(32)),
       recipientAddress: tokenDest,
       bchAmountSat: 0n,
       sendMaxBch: true,
@@ -2421,19 +2482,19 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
     });
     expect(cSighashAgg.libauthVerification.standardValid).toBe(true);
     expect(cSighashAgg.inputs[0].vmMetrics.signatureCheckCount).toBe(0);
-    expect(cSighashAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V5_C_ESCAPE_SCRIPTSIG_BYTES);
+    expect(cSighashAgg.inputs[0].vmMetrics.scriptSigBytes).toBe(V7_C_ESCAPE_SCRIPTSIG_BYTES);
     for (let k = 1; k < 12; k++) {
-      expect(cSighashAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V5_FOLLOWER_SCRIPTSIG_BYTES);
+      expect(cSighashAgg.inputs[k].vmMetrics.scriptSigBytes).toBe(V7_FOLLOWER_SCRIPTSIG_BYTES);
     }
 
-    // ─── Adversarial Tamper Checks (nSequence 0xA mutual exclusion & 37B outpoint pin) ───
+    // ─── Adversarial Tamper Checks (nSequence 0xA mutual exclusion, 37B outpoint pin & 0x08 tag) ───
     const decB = decodeTransactionBch(hexToBytes(bEscapeAgg.rawHex));
     expect(typeof decB).not.toBe("string");
     if (typeof decB !== "string") {
-      expect(decB.inputs[0].sequenceNumber).toBe(V5_AGG_LEADER_SEQUENCE);
+      expect(decB.inputs[0].sequenceNumber).toBe(V7_AGG_LEADER_SEQUENCE);
       expect(decB.inputs[1].sequenceNumber).toBe(0xffffffff);
 
-      const srcOuts: Output[] = makeV5Utxos(derivedB, "v5b", 12, "migration-escape", "42".repeat(32)).map((u) => ({
+      const srcOuts: Output[] = makeV7Utxos(derivedB, "v7b", 12, "migration-escape", "42".repeat(32)).map((u) => ({
         valueSatoshis: u.valueSat,
         lockingBytecode: hexToBytes(u.lockingScriptHex),
         ...(u.token ? { token: { amount: BigInt(u.token.amount), category: hexToBytes(u.token.category) } } : {}),
@@ -2454,7 +2515,7 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
       const badFollowerSeq = {
         ...decB,
         inputs: decB.inputs.map((inp, idx) =>
-          idx === 1 ? { ...inp, sequenceNumber: V5_AGG_LEADER_SEQUENCE } : inp
+          idx === 1 ? { ...inp, sequenceNumber: V7_AGG_LEADER_SEQUENCE } : inp
         ),
       };
       expect(evaluateInputWithLibauth(badFollowerSeq, srcOuts, 1).consensusValid).toBe(false);
@@ -2471,18 +2532,47 @@ describe("PQVault Universal Multi-PQ & N-Way Composable BCH_2026_05 VM Suite", (
       expect(evaluateInputWithLibauth(replayedLeader, srcOuts, 1).consensusValid).toBe(false);
     }
 
-    // ─── Backup v3 round-trip across all 3 v5 profiles ───
+    // Direct 0x08 scheme-tag enforcement on v7 slhdsa_cds (575 B): accept 33 B 0x08, reject 32 B untagged & 33 B 0x09 tag
+    const slhCdsRedeem = concatBytes(Uint8Array.of(0x75), getCanonicalV7SlhdsaCdsBytes());
+    const slhCdsLock = concatBytes(
+      Uint8Array.of(0xaa, 0x20),
+      sha256.hash(sha256.hash(slhCdsRedeem)),
+      Uint8Array.of(0x87)
+    );
+    const tagMsg = detBytes("v7-tag-check-msg", 69);
+    const tagSig = slhdsaSignMessage(slhKp.secretKey, tagMsg, new Uint8Array(0), detBytes("v7-tag-rnd", 16));
+    const tagFiller = new Uint8Array(1000);
+    const { tx: okTagTx, sourceOutputs: okTagSrc } = makeDummyTxForVault(slhCdsLock, slhCdsRedeem);
+    okTagTx.inputs[0].unlockingBytecode = buildP2sh32ScriptSig(
+      [tagSig, tagMsg, tagV7SlhdsaPubkey33(slhKp.publicKey), tagFiller],
+      slhCdsRedeem
+    );
+    expect(evaluateInputWithLibauth(okTagTx, okTagSrc, 0).consensusValid).toBe(true);
+
+    for (const badPk of [
+      slhKp.publicKey, // 32 B untagged
+      concatBytes(Uint8Array.of(0x09), slhKp.publicKey), // 33 B wrong tag 0x09
+    ]) {
+      const { tx: tagTx, sourceOutputs: tagSrc } = makeDummyTxForVault(slhCdsLock, slhCdsRedeem);
+      tagTx.inputs[0].unlockingBytecode = buildP2sh32ScriptSig(
+        [tagSig, tagMsg, badPk, tagFiller],
+        slhCdsRedeem
+      );
+      expect(evaluateInputWithLibauth(tagTx, tagSrc, 0).consensusValid).toBe(false);
+    }
+
+    // ─── Backup v3 round-trip across all 3 v7 profiles ───
     for (const [d, expectedProfile, expectedLegs] of [
-      [derivedA, "v5-a", 2],
-      [derivedB, "v5-b", 3],
-      [derivedC, "v5-c", 1],
+      [derivedA, "v7-a", 2],
+      [derivedB, "v7-b", 3],
+      [derivedC, "v7-c", 1],
     ] as const) {
       const enc = await encryptVaultBackup({
         record: d.record,
         legSecrets: d.legSecrets,
-        backupPassphrase: "v5-profiles-backup-pass-2026!",
+        backupPassphrase: "v7-profiles-backup-pass-2026!",
       });
-      const dec = await decryptVaultBackup(enc, "v5-profiles-backup-pass-2026!");
+      const dec = await decryptVaultBackup(enc, "v7-profiles-backup-pass-2026!");
       expect(dec.spec.profile).toBe(expectedProfile);
       expect(dec.legSecrets).toHaveLength(expectedLegs);
     }

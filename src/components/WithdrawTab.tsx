@@ -201,8 +201,8 @@ export function WithdrawTab({
   const [hybridBranch, setHybridBranch] = useState<"hybrid" | "migration-escape">("hybrid");
   const [shrincsBranch, setShrincsBranch] = useState<"fast-lms" | "fallback-slhdsa">("fast-lms");
   const isUniversalDual = isUniversalHybridEscapeProfile(vault.version);
-  const supportsV5DualMode = isUniversalDual || vault.version === "v5-c";
-  const isHybridEscape = supportsV5DualMode && hybridBranch === "migration-escape";
+  const supportsV7DualMode = isUniversalDual || vault.version === "v7-c";
+  const isHybridEscape = supportsV7DualMode && hybridBranch === "migration-escape";
 
   const pq1ShortLabel = (() => {
     const k = vault.spec.legs[1]?.kind;
@@ -579,18 +579,26 @@ export function WithdrawTab({
   }, [selectedTokensSummary]);
 
   // Estimate whether selected UTXOs exceed BCH's 100 KB single-TX limit and preview multi-TX batch plan
-  const isV5Aggregating =
-    vault.version === "v5-a" ||
-    vault.version === "v5-b" ||
-    vault.version === "v5-c";
+  const isV7Aggregating =
+    vault.version === "v7-a" ||
+    vault.version === "v7-b" ||
+    vault.version === "v7-c";
   const estimatedSelectedTxBytes = useMemo(() => {
     if (selectedUtxos.length === 0) return 0;
-    const inputsWireBytes = isV5Aggregating
+    const inputsWireBytes = isV7Aggregating
       ? (perInputExpectedScriptSig + 45) + Math.max(0, selectedUtxos.length - 1) * 107
       : selectedUtxos.length * (perInputExpectedScriptSig + 45);
     return 10 + inputsWireBytes + estimatedTokenOutputBytes + (opReturn.trim() ? 240 : 0) + 320;
-  }, [selectedUtxos.length, isV5Aggregating, perInputExpectedScriptSig, estimatedTokenOutputBytes, opReturn]);
-  const needsMultiTxBatch = selectedUtxos.length > 1 && estimatedSelectedTxBytes > 98_500;
+  }, [selectedUtxos.length, isV7Aggregating, perInputExpectedScriptSig, estimatedTokenOutputBytes, opReturn]);
+  const isV7Mode2OverOpBudget = useMemo(() => {
+    if (!isV7Aggregating || !isHybridEscape || selectedUtxos.length <= 1) return false;
+    const plainCnt = selectedUtxos.filter((u) => !u.token_data).length;
+    const tokCnt = selectedUtxos.filter((u) => Boolean(u.token_data)).length;
+    const outTokCnt = selectedTokensSummary.categories.length + selectedTokensSummary.totalNftCount;
+    return 48_000 + plainCnt * 8_500 + tokCnt * 26_000 + outTokCnt * 22_000 > 1_600_000;
+  }, [isV7Aggregating, isHybridEscape, selectedUtxos, selectedTokensSummary]);
+  const needsMultiTxBatch =
+    selectedUtxos.length > 1 && (estimatedSelectedTxBytes > 98_500 || isV7Mode2OverOpBudget);
   const isFullSweepConfig =
     bchMode === "max" &&
     extraRecipients.length === 0 &&
@@ -624,7 +632,7 @@ export function WithdrawTab({
           version: vault.version,
           expectedScriptSigBytes: vault.expectedScriptSigBytes,
           fallbackScriptSigBytes: vault.fallbackScriptSigBytes,
-          hybridBranch: supportsV5DualMode ? hybridBranch : undefined,
+          hybridBranch: supportsV7DualMode ? hybridBranch : undefined,
           shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
           token: u.token_data,
         })),
@@ -657,7 +665,7 @@ export function WithdrawTab({
     vault.expectedScriptSigBytes,
     vault.fallbackScriptSigBytes,
     isUniversalDual,
-    supportsV5DualMode,
+    supportsV7DualMode,
     hybridBranch,
     shrincsBranch,
     opReturn,
@@ -716,11 +724,11 @@ export function WithdrawTab({
   const estimatedMinFeeSat = useMemo(() => {
     const n = Math.max(1, lmsInputsRequired);
     const rate = Math.max(1.05, parseFloat(feeRate) || 1.15);
-    const inputBytes = isV5Aggregating
+    const inputBytes = isV7Aggregating
       ? (perInputExpectedScriptSig + 45) + Math.max(0, n - 1) * 107
       : n * (perInputExpectedScriptSig + 45);
     return BigInt(Math.ceil((inputBytes + 180) * rate));
-  }, [lmsInputsRequired, isV5Aggregating, perInputExpectedScriptSig, feeRate]);
+  }, [lmsInputsRequired, isV7Aggregating, perInputExpectedScriptSig, feeRate]);
   const needsExternalFee =
     !needsMultiTxBatch && selectedUtxos.length > 0 && selectedBchSat < estimatedMinFeeSat + 800n;
 
@@ -866,7 +874,7 @@ export function WithdrawTab({
     extraRecipients.length === 0 &&
     (!hasAnySelectedTokens || effectiveSweepAllTokens);
   const isAddressReuseSafeSpend =
-    (vault.version === "hybrid" || vault.version === "v5-b" || vault.version === "v5-c") &&
+    (vault.version === "hybrid" || vault.version === "v7-b" || vault.version === "v7-c") &&
     !isHybridEscape;
   const showPartialSpendWarning =
     !isAddressReuseSafeSpend &&
@@ -1199,7 +1207,7 @@ export function WithdrawTab({
           redeemScriptHex: vault.redeemScriptHex,
           pubkey32Hex: vault.pubkey32Hex,
           version: vault.version,
-          hybridBranch: supportsV5DualMode ? hybridBranch : undefined,
+          hybridBranch: supportsV7DualMode ? hybridBranch : undefined,
           shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
           lmsStartQByLeg,
           token: u.token_data,
@@ -1611,7 +1619,7 @@ export function WithdrawTab({
             redeemScriptHex: vault.redeemScriptHex,
             pubkey32Hex: vault.pubkey32Hex,
             version: vault.version,
-            hybridBranch: supportsV5DualMode ? hybridBranch : undefined,
+            hybridBranch: supportsV7DualMode ? hybridBranch : undefined,
             shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
             lmsStartQByLeg: reservedStartQByLeg,
             token: u.token_data,
@@ -1741,7 +1749,7 @@ export function WithdrawTab({
           redeemScriptHex: vault.redeemScriptHex,
           pubkey32Hex: vault.pubkey32Hex,
           version: vault.version,
-          hybridBranch: supportsV5DualMode ? hybridBranch : undefined,
+          hybridBranch: supportsV7DualMode ? hybridBranch : undefined,
           shrincsBranch: vault.version === "shrincs-dual" ? shrincsBranch : undefined,
           lmsStartQByLeg: reservedStartQByLeg,
           token: u.token_data,
@@ -2953,17 +2961,17 @@ export function WithdrawTab({
 
           <div className="mt-4 space-y-4">
             {/* Spending Path (Q-Day Escape / SHRINCS) */}
-            {supportsV5DualMode && (
+            {supportsV7DualMode && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#17202A]">Spending Path</span>
                   <span className="font-mono text-[11px] text-[#52606D]">
                     {isHybridEscape
                       ? `Pure ${pq2ShortLabel} · 0 SigChecks`
-                      : vault.version === "v5-a"
+                      : vault.version === "v7-a"
                         ? "Classical Schnorr (271 B)"
-                        : vault.version === "v5-c"
-                          ? "Ephemeral cs_cds_sighash (~855 in/TX)"
+                        : vault.version === "v7-c"
+                          ? "Ephemeral cs_cds_sighash (~860 in/TX)"
                         : `Schnorr + ${pq1ShortLabel}`}
                   </span>
                 </div>
@@ -2982,9 +2990,9 @@ export function WithdrawTab({
                   >
                     <span className="inline-flex items-center gap-1.5 font-semibold">
                       <ShieldCheck className="h-3.5 w-3.5 text-[#1B6B4F]" />
-                      {vault.version === "v5-a"
+                      {vault.version === "v7-a"
                         ? "Classical Schnorr"
-                        : vault.version === "v5-c"
+                        : vault.version === "v7-c"
                           ? "Ephemeral cs_cds_sighash"
                           : "Standard Hybrid"}
                     </span>
@@ -3010,7 +3018,7 @@ export function WithdrawTab({
                   >
                     <span className="inline-flex items-center gap-1.5 font-semibold">
                       <Zap className="h-3.5 w-3.5 text-[#8F4F0A]" />
-                      {vault.version === "v5-c" ? "Zero-OP_CHECKSIG" : "Q-Day Escape"}
+                      {vault.version === "v7-c" ? "Zero-OP_CHECKSIG" : "Q-Day Escape"}
                     </span>
                     <span className="font-mono text-[11px] text-[#8F4F0A]">Pure {pq2ShortLabel}</span>
                   </button>

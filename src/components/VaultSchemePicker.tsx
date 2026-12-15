@@ -556,17 +556,17 @@ export function VaultSchemePicker({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChangeProfile("v5-a")}
-              aria-pressed={profile === "v5-a"}
+              onClick={() => onChangeProfile("v7-a")}
+              aria-pressed={profile === "v7-a"}
               className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-                profile === "v5-a"
+                profile === "v7-a"
                   ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
                   : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
               }`}
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                  profile === "v5-a"
+                  profile === "v7-a"
                     ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
                     : "border-[#C8C0B2] bg-white text-transparent"
                 }`}
@@ -576,7 +576,7 @@ export function VaultSchemePicker({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[#17202A]">
-                    v5 Profile A — Classical + PQ Escape (secp0 OR slh)
+                    v7 Profile A — Classical + PQ Escape (secp0 OR slh)
                   </span>
                   <span className="shrink-0 rounded-full border border-[#E7D3B3] bg-[#FBF3E7] px-2.5 py-0.5 text-xs font-semibold text-[#8A5A2B]">
                     271 B Classical
@@ -584,7 +584,7 @@ export function VaultSchemePicker({
                 </div>
                 <p className="text-xs leading-relaxed text-[#52606D]">
                   62 B shell + 105 B router_a with 271 B daily Schnorr spends, 64 B followers
-                  (~945 UTXOs/TX), and a hidden 0-SigCheck PQV-SH SLH-DSA Q-Day escape (never reveals secp_pk).
+                  (~949 UTXOs/TX), and a hidden 0-SigCheck PQV-SH 0x08-tagged SLH-DSA Q-Day escape (never reveals secp_pk).
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
@@ -600,17 +600,17 @@ export function VaultSchemePicker({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChangeProfile("v5-b")}
-              aria-pressed={profile === "v5-b"}
+              onClick={() => onChangeProfile("v7-b")}
+              aria-pressed={profile === "v7-b"}
               className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-                profile === "v5-b"
+                profile === "v7-b"
                   ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
                   : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
               }`}
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                  profile === "v5-b"
+                  profile === "v7-b"
                     ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
                     : "border-[#C8C0B2] bg-white text-transparent"
                 }`}
@@ -620,19 +620,19 @@ export function VaultSchemePicker({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[#17202A]">
-                    v5 Profile B — Hybrid + Cold Backup ((secp0 AND slh1) OR slh2)
+                    v7 Profile B — Hybrid + Cold Backup ((secp0 AND slh1) OR slh2)
                   </span>
                   <span className="shrink-0 rounded-full border border-[#C5D9E6] bg-[#EBF2F6] px-2.5 py-0.5 text-xs font-semibold text-[#1D4E6B]">
                     Aggregating
                   </span>
                 </div>
                 <p className="text-xs leading-relaxed text-[#52606D]">
-                  62 B shell + 69 B branchless router_b with 64 B followers (~855 UTXOs/TX),
-                  safe address reuse, 12 B cs_cds_sighash hybrid spends, and 0-SigCheck PQV-SH escape.
+                  62 B shell + 69 B branchless router_b with 64 B followers (~859 UTXOs/TX),
+                  safe address reuse, 12 B cs_cds_sighash hybrid spends (9,777 B), and 0-SigCheck PQV-SH escape.
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
-                    64 B followers (~855 in/TX)
+                    64 B followers (~859 in/TX)
                   </span>
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">
                     Safe with address reuse
@@ -644,17 +644,17 @@ export function VaultSchemePicker({
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChangeProfile("v5-c")}
-              aria-pressed={profile === "v5-c"}
+              onClick={() => onChangeProfile("v7-c")}
+              aria-pressed={profile === "v7-c"}
               className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left transition disabled:opacity-50 ${
-                profile === "v5-c"
+                profile === "v7-c"
                   ? "border-[#1D4E6B] bg-[#EBF2F6]/65 ring-1 ring-[#1D4E6B]/15"
                   : "border-[#E3DDD2] bg-white hover:border-[#C5D9E6] hover:bg-[#FDFCF9]"
               }`}
             >
               <span
                 className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                  profile === "v5-c"
+                  profile === "v7-c"
                     ? "border-[#1D4E6B] bg-[#1D4E6B] text-white"
                     : "border-[#C8C0B2] bg-white text-transparent"
                 }`}
@@ -664,7 +664,7 @@ export function VaultSchemePicker({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-[#17202A]">
-                    v5 Profile C — Pure PQ Endgame (SLH-DSA Only)
+                    v7 Profile C — Pure PQ Endgame (0x08-Tagged SLH-DSA Only)
                   </span>
                   <span className="shrink-0 rounded-full border border-[#BCE0CF] bg-[#E7F4EE] px-2.5 py-0.5 text-xs font-semibold text-[#1B6B4F]">
                     Zero secp256k1
@@ -672,7 +672,7 @@ export function VaultSchemePicker({
                 </div>
                 <p className="text-xs leading-relaxed text-[#52606D]">
                   62 B shell + 62 B fixed-size router_c with zero secp256k1 keys at rest, 64 B followers
-                  (~855 UTXOs/TX via ephemeral cs_cds_sighash), and 0-SigCheck PQV-SH mode (~247 in/TX).
+                  (~860 UTXOs/TX via ephemeral cs_cds_sighash), and 0-SigCheck PQV-SH mode (~150-247 in/TX).
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="rounded-md border border-[#E3DDD2] bg-[#F7F5F0] px-2 py-0.5 text-[11px] font-medium text-[#334150]">

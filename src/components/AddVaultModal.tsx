@@ -25,9 +25,9 @@ export function isSchemeCreationAllowed(
   return (
     network !== "mainnet" ||
     profile === "hybrid" ||
-    profile === "v5-a" ||
-    profile === "v5-b" ||
-    profile === "v5-c"
+    profile === "v7-a" ||
+    profile === "v7-b" ||
+    profile === "v7-c"
   );
 }
 

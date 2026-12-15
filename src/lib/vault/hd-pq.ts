@@ -55,15 +55,15 @@ export const PQ_HD_SCHEMES = {
   PURE_FNDSA_512: 1,
   PURE_LMS_256: 2,
   PURE_LMS_192: 3,
-  PURE_V5_ROUTER_C: 4,
+  PURE_V7_ROUTER_C: 4,
 
   // Band 100..199: Classical + PQ Hybrids (secp256k1 AND PQ)
   HYBRID_SLHDSA_128S: 100,
   HYBRID_FNDSA_512: 101,
   HYBRID_LMS_256: 102,
   HYBRID_LMS_192: 103,
-  HYBRID_V5_ROUTER_A: 104,
-  HYBRID_V5_ROUTER_B: 105,
+  HYBRID_V7_ROUTER_A: 104,
+  HYBRID_V7_ROUTER_B: 105,
 
   // Band 200..299: Dual-Path / MAST (fast OR fallback)
   DUAL_PURE_LMS256_SLHDSA: 200,
@@ -201,12 +201,12 @@ export function schemeIdForVaultProfile(
       return PQ_HD_SCHEMES.PURE_LMS_256;
     case "hybrid":
       return PQ_HD_SCHEMES.HYBRID_SLHDSA_128S;
-    case "v5-a":
-      return PQ_HD_SCHEMES.HYBRID_V5_ROUTER_A;
-    case "v5-b":
-      return PQ_HD_SCHEMES.HYBRID_V5_ROUTER_B;
-    case "v5-c":
-      return PQ_HD_SCHEMES.PURE_V5_ROUTER_C;
+    case "v7-a":
+      return PQ_HD_SCHEMES.HYBRID_V7_ROUTER_A;
+    case "v7-b":
+      return PQ_HD_SCHEMES.HYBRID_V7_ROUTER_B;
+    case "v7-c":
+      return PQ_HD_SCHEMES.PURE_V7_ROUTER_C;
     case "hybrid-escape": {
       if (
         !legKinds ||

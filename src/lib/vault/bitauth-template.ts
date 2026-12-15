@@ -17,10 +17,11 @@ import {
   UNIVERSAL_PQ_SCHEME_META,
   buildUniversalCompoundPubkey,
   computeUniversalEscapePkHash32,
-  computeV5BranchHashFromPkSha256,
+  computeV7BranchHashFromPkSha256,
   encodePqLegWirePubkey,
   getCanonicalPqCdsBodyBytes,
-  getCanonicalV5SlhdsaCdsBytes,
+  getCanonicalV7SlhdsaCdsBytes,
+  tagV7SlhdsaPubkey33,
 } from "./composite-script";
 
 export interface BitauthWalletTemplate {
@@ -1588,7 +1589,7 @@ export function buildHybridBitauthTemplate(params: {
   });
 }
 
-const V5_OUTER_SHELL_BODY = (routerHashParam: string) =>
+const V7_OUTER_SHELL_BODY = (routerHashParam: string) =>
   [
     "OP_DEPTH OP_1SUB OP_IF",
     `  OP_DUP OP_SHA256 ${routerHashParam} OP_EQUALVERIFY`,
@@ -1603,7 +1604,7 @@ const V5_OUTER_SHELL_BODY = (routerHashParam: string) =>
     "OP_ENDIF",
   ].join("\n");
 
-const V5_SHARED_SCRIPTS: BitauthWalletTemplate["scripts"] = {
+const V7_SHARED_SCRIPTS: BitauthWalletTemplate["scripts"] = {
   cs_cds_sighash: {
     name: "Layer 3: cs_cds_sighash (12B, Fn <3>)",
     script: [
@@ -1701,21 +1702,23 @@ const V5_SHARED_SCRIPTS: BitauthWalletTemplate["scripts"] = {
     ].join("\n"),
   },
   hybrid_cds_prefix: {
-    name: "Module: v5 Hybrid Schnorr CDS Prefix (36B)",
+    name: "Module: v7 Universal Hybrid Schnorr CDS Prefix (29B)",
     script: [
-      "<3> OP_ROLL OP_SIZE OP_IF",
-      "  OP_ROT <33> OP_SPLIT <1> OP_SPLIT",
-      "  OP_TOALTSTACK OP_SWAP OP_TOALTSTACK OP_ROT OP_EQUALVERIFY",
-      "  <1> OP_SPLIT OP_SWAP OP_DUP <0x40> OP_EQUALVERIFY OP_SPLIT",
+      "OP_ROT OP_SIZE OP_IF",
+      "  OP_SWAP <33> OP_SPLIT",
+      "  OP_TOALTSTACK OP_TOALTSTACK",
+      "  <1> OP_SPLIT OP_SWAP",
+      "  OP_DUP <0x40> OP_EQUALVERIFY OP_SPLIT",
       "  OP_SIZE OP_VERIFY",
-      "  OP_ROT OP_ROT OP_OVER OP_FROMALTSTACK OP_CHECKDATASIGVERIFY OP_FROMALTSTACK",
+      "  OP_ROT OP_ROT OP_OVER",
+      "  OP_FROMALTSTACK OP_CHECKDATASIGVERIFY OP_FROMALTSTACK",
       "OP_ELSE",
-      "  OP_NIP OP_ROT OP_ROT",
+      "  OP_ROT OP_ROT",
       "OP_ENDIF",
     ].join("\n"),
   },
   slhdsa_cds: {
-    name: "SLH-DSA: CheckDataSig Verifier (570B)",
+    name: "SLH-DSA: CheckDataSig Verifier (575B, 0x08-tagged)",
     script: "slhdsa_init\nslhdsa_cds_core",
   },
   slhdsa_init: {
@@ -1738,11 +1741,13 @@ const V5_SHARED_SCRIPTS: BitauthWalletTemplate["scripts"] = {
     ].join("\n"),
   },
   slhdsa_cds_core: {
-    name: "SLH-DSA: CheckDataSig Core (317B)",
-    script: HYBRID_SLHDSA_CDS_CORE_ASM.replace("<12> <0x534c4810>", "<0x534c4810>").replace(
-      "<9> <0x534c4810>",
-      "<0x534c4810>"
-    ),
+    name: "SLH-DSA: CheckDataSig Core (322B, 0x08-tagged)",
+    script: HYBRID_SLHDSA_CDS_CORE_ASM.replace(
+      "OP_SWAP OP_SIZE <32> OP_NUMEQUALVERIFY",
+      "OP_SWAP OP_SIZE <33> OP_NUMEQUALVERIFY\n  <1> OP_SPLIT OP_SWAP <0x08> OP_EQUALVERIFY"
+    )
+      .replace("<12> <0x534c4810>", "<0x534c4810>")
+      .replace("<9> <0x534c4810>", "<0x534c4810>"),
   },
   wots_step_suffix: {
     name: "SLH-DSA: WOTS+ Chain Step Suffix (7B)",
@@ -1795,12 +1800,20 @@ const V5_SHARED_SCRIPTS: BitauthWalletTemplate["scripts"] = {
   },
 };
 
+function normalizeV7TaggedSlhdsaPkHex(rawHex: string): string {
+  const bytes = hexToBytes(rawHex.trim().replace(/^0x/i, ""));
+  if (bytes.length === 33 && bytes[0] === 0x08) {
+    return bytesToHex(bytes);
+  }
+  return bytesToHex(tagV7SlhdsaPubkey33(bytes));
+}
+
 /**
- * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v5.0 Profile A
+ * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v7.0 Profile A
  * (`router_a`: `secp0 OR scheme1`, 62 B shell + 105 B router + 271 B classical leader +
- * 64 B followers + Mode 2 `sighash_builder` `'PQV-SH\x05\x00'`).
+ * 64 B followers + Mode 2 `sighash_builder` `'PQV-SH\x05\x00'`, 0x08-tagged `slhdsa_cds`).
  */
-export function buildV5RouterABitauthTemplate(params: {
+export function buildV7RouterABitauthTemplate(params: {
   secp256k1Pubkey33Hex?: string;
   secpPkSha256Hex?: string;
   escapePkHashHex?: string;
@@ -1820,19 +1833,18 @@ export function buildV5RouterABitauthTemplate(params: {
     if (h.length !== 32) throw new Error(`Expected 32-byte secpPkSha256Hex, got ${h.length} B`);
     secpPkHashHex = bytesToHex(h);
   } else {
-    throw new Error("Provide either secp256k1Pubkey33Hex or secpPkSha256Hex for v5 Profile A template");
+    throw new Error("Provide either secp256k1Pubkey33Hex or secpPkSha256Hex for v7 Profile A template");
   }
 
   let escPkHex: string | undefined;
   let escBranchHashHex = "";
   if (params.escapeSlhdsaPubkey32Hex) {
-    const raw = hexToBytes(params.escapeSlhdsaPubkey32Hex.trim().replace(/^0x/i, ""));
-    escPkHex = bytesToHex(raw);
+    escPkHex = normalizeV7TaggedSlhdsaPkHex(params.escapeSlhdsaPubkey32Hex);
   } else if (params.escapePkHashHex) {
     const h = hexToBytes(params.escapePkHashHex.trim().replace(/^0x/i, ""));
     if (h.length !== 32) throw new Error(`Expected 32-byte escapePkHashHex, got ${h.length} B`);
     escBranchHashHex = bytesToHex(
-      computeV5BranchHashFromPkSha256(getCanonicalV5SlhdsaCdsBytes(), h)
+      computeV7BranchHashFromPkSha256(getCanonicalV7SlhdsaCdsBytes(), h)
     );
   } else {
     escBranchHashHex = bytesToHex(sha256.hash(new Uint8Array(32)));
@@ -1841,10 +1853,10 @@ export function buildV5RouterABitauthTemplate(params: {
   return {
     $schema: "https://libauth.org/schemas/wallet-template-v0.schema.json",
     name: params.label
-      ? `PQVault v5 Profile A · ${params.label}`
-      : "Universal Post-Quantum Vault v5.0 (Profile A: secp0 OR SLH-DSA-128s)",
+      ? `PQVault v7 Profile A · ${params.label}`
+      : "Universal Post-Quantum Vault v7.0 (Profile A: secp0 OR SLH-DSA-128s)",
     description:
-      `Universal 3-Layer Post-Quantum Vault v5.0 Profile A (secp0 OR slh) ${lockingType.toUpperCase()} shell (62B) + router_a (105B) + 271B classical leader + 64B followers + sighash_builder (270B)`,
+      `Universal 3-Layer Post-Quantum Vault v7.0 Profile A (secp0 OR 0x08-tagged slh) ${lockingType.toUpperCase()} shell (62B) + router_a (105B) + 271B classical leader + 64B followers + sighash_builder (270B)`,
     entities: {},
     scenarios: {
       debug_a_classical: {
@@ -1864,7 +1876,7 @@ export function buildV5RouterABitauthTemplate(params: {
       prevout_a: {
         lockingType,
         name: "Layer 1: prevout_a - Profile A Shell (62B)",
-        script: V5_OUTER_SHELL_BODY("param_router_a_hash"),
+        script: V7_OUTER_SHELL_BODY("param_router_a_hash"),
       },
       router_a: {
         name: "Layer 2: Profile A Router - secp0 OR scheme1 (105B, Fn <0>)",
@@ -1924,7 +1936,7 @@ export function buildV5RouterABitauthTemplate(params: {
         unlocks: "prevout_a",
         script: "<0> // leader_idx",
       },
-      param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<1048>" },
+      param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<1042>" },
       filler_check: {
         name: "Spend-Time Helper: Filler Check",
         script: "<0> param_filler_size OP_NUM2BIN OP_EQUALVERIFY",
@@ -1942,7 +1954,7 @@ export function buildV5RouterABitauthTemplate(params: {
         script: secpPkHex ? "<$(param_secp_pk OP_SHA256)>" : `<0x${secpPkHashHex}>`,
       },
       param_esc_pq_pk: {
-        name: "Param: Escape PQ Public Key (32B)",
+        name: "Param: Tagged Escape PQ Public Key (33B: 0x08 || slhdsa_pk)",
         script: escPkHex ? `<0x${escPkHex}>` : "</* REDACTED esc slh pubkey */>",
       },
       param_esc_branch_hash: {
@@ -1956,18 +1968,18 @@ export function buildV5RouterABitauthTemplate(params: {
         script: "<$(<router_a> OP_SHA256)>",
       },
       plugin_esc_pq_cds_body: { name: "Plug-in: Escape PQ CDS Body", script: "slhdsa_cds" },
-      ...V5_SHARED_SCRIPTS,
+      ...V7_SHARED_SCRIPTS,
     },
     supported: ["BCH_2026_05"],
   };
 }
 
 /**
- * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v5.0 Profile B
+ * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v7.0 Profile B
  * (`router_b`: `(secp0 AND slh1) OR slh2`, 62 B shell + 69 B branchless router + 64 B followers +
- * Mode 1 `cs_cds_sighash` / Mode 2 `sighash_builder` `'PQV-SH\x05\x00'`).
+ * Mode 1 `cs_cds_sighash` / Mode 2 `sighash_builder` `'PQV-SH\x05\x00'`, 0x08-tagged `slhdsa_cds`).
  */
-export function buildV5RouterBBitauthTemplate(params: {
+export function buildV7RouterBBitauthTemplate(params: {
   secp256k1Pubkey33Hex: string;
   slhdsaPubkey32Hex: string;
   escapePkHashHex?: string;
@@ -1983,13 +1995,12 @@ export function buildV5RouterBBitauthTemplate(params: {
   let escPkHex: string | undefined;
   let escBranchHashHex = "";
   if (params.escapeSlhdsaPubkey32Hex) {
-    const raw = hexToBytes(params.escapeSlhdsaPubkey32Hex.trim().replace(/^0x/i, ""));
-    escPkHex = bytesToHex(raw);
+    escPkHex = normalizeV7TaggedSlhdsaPkHex(params.escapeSlhdsaPubkey32Hex);
   } else if (params.escapePkHashHex) {
     const h = hexToBytes(params.escapePkHashHex.trim().replace(/^0x/i, ""));
     if (h.length !== 32) throw new Error(`Expected 32-byte escapePkHashHex, got ${h.length} B`);
     escBranchHashHex = bytesToHex(
-      computeV5BranchHashFromPkSha256(getCanonicalV5SlhdsaCdsBytes(), h)
+      computeV7BranchHashFromPkSha256(getCanonicalV7SlhdsaCdsBytes(), h)
     );
   } else {
     escBranchHashHex = bytesToHex(sha256.hash(new Uint8Array(32)));
@@ -1998,10 +2009,10 @@ export function buildV5RouterBBitauthTemplate(params: {
   return {
     $schema: "https://libauth.org/schemas/wallet-template-v0.schema.json",
     name: params.label
-      ? `PQVault v5 Profile B · ${params.label}`
-      : "Universal Post-Quantum Vault v5.0 (Profile B: (secp0 AND slh1) OR slh2)",
+      ? `PQVault v7 Profile B · ${params.label}`
+      : "Universal Post-Quantum Vault v7.0 (Profile B: (secp0 AND slh1) OR slh2)",
     description:
-      `Universal 3-Layer Post-Quantum Vault v5.0 Profile B ((secp0 AND slh1) OR slh2) ${lockingType.toUpperCase()} shell (62B) + branchless router_b (69B) + 64B followers + cs_cds_sighash (12B) / sighash_builder (270B)`,
+      `Universal 3-Layer Post-Quantum Vault v7.0 Profile B ((secp0 AND slh1) OR slh2) ${lockingType.toUpperCase()} shell (62B) + branchless router_b (69B) + 64B followers + cs_cds_sighash (12B) / sighash_builder (270B)`,
     entities: {},
     scenarios: {
       debug_b_hybrid: {
@@ -2021,7 +2032,7 @@ export function buildV5RouterBBitauthTemplate(params: {
       prevout_b: {
         lockingType,
         name: "Layer 1: prevout_b - Profile B Shell (62B)",
-        script: V5_OUTER_SHELL_BODY("param_router_b_hash"),
+        script: V7_OUTER_SHELL_BODY("param_router_b_hash"),
       },
       router_b: {
         name: "Layer 2: Profile B Router - scheme0 OR scheme1 (69B, Branchless, Fn <0>)",
@@ -2093,7 +2104,6 @@ export function buildV5RouterBBitauthTemplate(params: {
         unlocks: "prevout_b",
         script: "<0> // leader_idx",
       },
-      param_pq_scheme_tag_1b: { name: "Param: PQ Scheme Tag (1B)", script: "<0x08>" },
       param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<850>" },
       filler_check: {
         name: "Spend-Time Helper: Filler Check",
@@ -2105,7 +2115,7 @@ export function buildV5RouterBBitauthTemplate(params: {
       },
       param_compound_pk: { name: "Param: Compound Public Key (66B)", script: `<0x${compoundPkHex}>` },
       param_esc_pq_pk: {
-        name: "Param: Escape PQ Public Key (32B)",
+        name: "Param: Tagged Escape PQ Public Key (33B: 0x08 || slhdsa_pk)",
         script: escPkHex ? `<0x${escPkHex}>` : "</* REDACTED slh2 pubkey */>",
       },
       param_main_branch_hash: {
@@ -2129,39 +2139,35 @@ export function buildV5RouterBBitauthTemplate(params: {
       plugin_main_pq_cds_body: { name: "Plug-in: Main PQ CDS Body", script: "slhdsa_cds" },
       plugin_esc_pq_cds_body: { name: "Plug-in: Escape PQ CDS Body", script: "slhdsa_cds" },
       hybrid_cds: {
-        name: "Module: v5 Hybrid CDS Verifier (607B)",
-        script: "param_pq_scheme_tag_1b\nhybrid_cds_prefix\nplugin_main_pq_cds_body",
+        name: "Module: v7 Hybrid CDS Verifier (604B)",
+        script: "hybrid_cds_prefix\nplugin_main_pq_cds_body",
       },
-      ...V5_SHARED_SCRIPTS,
+      ...V7_SHARED_SCRIPTS,
     },
     supported: ["BCH_2026_05"],
   };
 }
 
 /**
- * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v5.0 Profile C
+ * Canonical Bitauth IDE WalletTemplate for Universal Post-Quantum Vault v7.0 Profile C
  * (`router_c`: Single-Leg `Pure PQ` SLH-DSA-128s, 62 B shell + 62 B fixed-size router +
- * 64 B followers + Mode 1 ephemeral `cs_cds_sighash` / Mode 2 `sighash_builder` `'PQV-SH\x05\x00'`).
+ * 64 B followers + Mode 1 ephemeral `cs_cds_sighash` / Mode 2 `sighash_builder` `'PQV-SH\x05\x00'`, 0x08-tagged `slhdsa_cds`).
  */
-export function buildV5RouterCBitauthTemplate(params: {
+export function buildV7RouterCBitauthTemplate(params: {
   slhdsaPubkey32Hex: string;
   lockingType?: "p2sh32" | "p2sh20";
   label?: string;
 }): BitauthWalletTemplate {
   const lockingType = params.lockingType ?? "p2sh32";
-  const pkBytes = hexToBytes(params.slhdsaPubkey32Hex.trim().replace(/^0x/i, ""));
-  if (pkBytes.length !== 32) {
-    throw new Error(`Expected 32-byte SLH-DSA-128s pubkey, got ${pkBytes.length} B`);
-  }
-  const pkHex = bytesToHex(pkBytes);
+  const taggedPkHex = normalizeV7TaggedSlhdsaPkHex(params.slhdsaPubkey32Hex);
 
   return {
     $schema: "https://libauth.org/schemas/wallet-template-v0.schema.json",
     name: params.label
-      ? `PQVault v5 Profile C · ${params.label}`
-      : "Universal Post-Quantum Vault v5.0 (Profile C: Pure SLH-DSA-SHA2-128s)",
+      ? `PQVault v7 Profile C · ${params.label}`
+      : "Universal Post-Quantum Vault v7.0 (Profile C: Pure SLH-DSA-SHA2-128s)",
     description:
-      `Universal 3-Layer Post-Quantum Vault v5.0 Profile C (Pure SLH-DSA-128s, zero secp256k1 keys at rest) ${lockingType.toUpperCase()} shell (62B) + fixed-size router_c (62B) + 64B followers + ephemeral cs_cds_sighash (12B) / sighash_builder (270B)`,
+      `Universal 3-Layer Post-Quantum Vault v7.0 Profile C (Pure 0x08-tagged SLH-DSA-128s, zero secp256k1 keys at rest) ${lockingType.toUpperCase()} shell (62B) + fixed-size router_c (62B) + 64B followers + ephemeral cs_cds_sighash (12B) / sighash_builder (270B)`,
     entities: {},
     scenarios: {
       debug_c_cs_cds: {
@@ -2181,7 +2187,7 @@ export function buildV5RouterCBitauthTemplate(params: {
       prevout_c: {
         lockingType,
         name: "Layer 1: prevout_c - Profile C Shell (62B)",
-        script: V5_OUTER_SHELL_BODY("param_router_c_hash"),
+        script: V7_OUTER_SHELL_BODY("param_router_c_hash"),
       },
       router_c: {
         name: "Layer 2: Profile C Router - Single-Leg Pure PQ (62B, Fn <0>)",
@@ -2248,7 +2254,7 @@ export function buildV5RouterCBitauthTemplate(params: {
         unlocks: "prevout_c",
         script: "<0> // leader_idx",
       },
-      param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<850>" },
+      param_filler_size: { name: "Param: Spend-Time Filler Size F", script: "<1000>" },
       filler_check: {
         name: "Spend-Time Helper: Filler Check",
         script: "<0> param_filler_size OP_NUM2BIN OP_EQUALVERIFY",
@@ -2257,7 +2263,7 @@ export function buildV5RouterCBitauthTemplate(params: {
         name: "Spend-Time Helper: Filler Push",
         script: "<$(<0> param_filler_size OP_NUM2BIN)>",
       },
-      param_pq_pk: { name: "Param: Pure-PQ Public Key (32B)", script: `<0x${pkHex}>` },
+      param_pq_pk: { name: "Param: Tagged Pure-PQ Public Key (33B: 0x08 || slhdsa_pk)", script: `<0x${taggedPkHex}>` },
       param_c_branch_hash: {
         name: "Param: Single-Leg Branch Hash - SHA256(SHA256(pq_cds) || SHA256(pq_pk))",
         script: "<$(<plugin_main_pq_cds_body> OP_SHA256 param_pq_pk OP_SHA256 OP_CAT OP_SHA256)>",
@@ -2267,7 +2273,7 @@ export function buildV5RouterCBitauthTemplate(params: {
         script: "<$(<router_c> OP_SHA256)>",
       },
       plugin_main_pq_cds_body: { name: "Plug-in: Main PQ CDS Body", script: "slhdsa_cds" },
-      ...V5_SHARED_SCRIPTS,
+      ...V7_SHARED_SCRIPTS,
     },
     supported: ["BCH_2026_05"],
   };
